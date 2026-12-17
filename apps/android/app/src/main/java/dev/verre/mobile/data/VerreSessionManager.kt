@@ -130,6 +130,7 @@ class VerreSessionManager(private val appContext: Context) {
         code: String,
         deviceName: String,
         proposedSession: String?,
+        customName: String? = null,
     ): Result<SavedHost> = runCatching {
         val parsed = parsePairingLink(rawUrl)
         val effectiveCode = code.trim().ifEmpty { parsed.code.orEmpty() }
@@ -144,22 +145,50 @@ class VerreSessionManager(private val appContext: Context) {
         val label = parsed.origin
             .removePrefix("https://")
             .removePrefix("http://")
+        val normalizedCustomName = customName?.trim()?.ifEmpty { null }
         val host = SavedHost(
             origin = parsed.origin,
             label = label,
             sessionToken = auth.session,
             isHttps = parsed.isHttps,
+            customName = normalizedCustomName,
         )
         hostStore.upsertHost(host)
+        val storedHost = hostStore.listHosts().firstOrNull { it.origin == host.origin } ?: host
         _state.update {
             it.copy(
                 savedHosts = hostStore.listHosts(),
-                activeHost = host,
+                activeHost = storedHost,
                 bannerError = null,
             )
         }
-        connectToHost(host)
-        host
+        connectToHost(storedHost)
+        storedHost
+    }
+
+    fun renameHost(origin: String, customName: String?) {
+        val renamed = hostStore.renameHost(origin, customName) ?: return
+        _state.update { current ->
+            current.copy(
+                savedHosts = hostStore.listHosts(),
+                activeHost = if (current.activeHost?.origin == origin) renamed else current.activeHost,
+            )
+        }
+    }
+
+    fun getDraft(threadId: String): ThreadDraft {
+        val origin = _state.value.activeHost?.origin ?: return ThreadDraft()
+        return hostStore.getDraft(origin, threadId)
+    }
+
+    fun saveDraft(threadId: String, text: String, files: List<String>) {
+        val origin = _state.value.activeHost?.origin ?: return
+        hostStore.saveDraft(origin, threadId, text, files)
+    }
+
+    fun clearDraft(threadId: String) {
+        val origin = _state.value.activeHost?.origin ?: return
+        hostStore.clearDraft(origin, threadId)
     }
 
     fun connectToHost(host: SavedHost) {
@@ -206,13 +235,29 @@ class VerreSessionManager(private val appContext: Context) {
             }
 
             override fun onAppInfo(info: FfiAppInfo) {
-                val updatedHost = host.copy(label = info.hostname.ifBlank { host.label })
+                val latestStored = hostStore.listHosts().firstOrNull { it.origin == host.origin } ?: host
+                val reportedHost = info.hostname.trim()
+                val meaningfulHost = reportedHost.takeIf {
+                    it.isNotEmpty() &&
+                        !it.equals("localhost", ignoreCase = true) &&
+                        it != "127.0.0.1" &&
+                        it != "::1"
+                }
+                val fallbackOriginLabel = latestStored.origin
+                    .removePrefix("https://")
+                    .removePrefix("http://")
+                val nextLabel = meaningfulHost
+                    ?: latestStored.label.takeUnless { it.equals("localhost", ignoreCase = true) }
+                    ?: fallbackOriginLabel
+                val updatedHost = latestStored.copy(label = nextLabel)
                 hostStore.upsertHost(updatedHost)
+                val refreshed = hostStore.listHosts()
+                val active = refreshed.firstOrNull { it.origin == host.origin } ?: updatedHost
                 _state.update {
                     it.copy(
                         appInfo = info,
-                        activeHost = updatedHost,
-                        savedHosts = hostStore.listHosts(),
+                        activeHost = active,
+                        savedHosts = refreshed,
                     )
                 }
             }

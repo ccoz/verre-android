@@ -15,26 +15,45 @@ data class SavedHost(
     val sessionToken: String,
     val isHttps: Boolean,
     val lastConnectedAt: Long = System.currentTimeMillis(),
-)
+    val customName: String? = null,
+) {
+    val displayName: String
+        get() = customName?.trim()?.takeIf { it.isNotEmpty() } ?: label
+}
+
+@Serializable
+data class ThreadDraft(
+    val text: String = "",
+    val files: List<String> = emptyList(),
+    val updatedAt: Long = System.currentTimeMillis(),
+) {
+    val isEmpty: Boolean
+        get() = text.isEmpty() && files.isEmpty()
+}
 
 /**
- * Stores paired remote Verre host credentials in Android Keystore-backed EncryptedSharedPreferences.
- * Credentials never leave the device except when authenticating to their matching host.
+ * Stores paired remote Verre host credentials in Android Keystore-backed EncryptedSharedPreferences
+ * and bounded per-thread composer drafts in local SharedPreferences.
  */
 class HostStore(context: Context) {
+    private val appContext = context.applicationContext
     private val json = Json { ignoreUnknownKeys = true }
 
     private val prefs: SharedPreferences by lazy {
-        val masterKey = MasterKey.Builder(context.applicationContext)
+        val masterKey = MasterKey.Builder(appContext)
             .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
             .build()
         EncryptedSharedPreferences.create(
-            context.applicationContext,
+            appContext,
             PREFS_NAME,
             masterKey,
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
         )
+    }
+
+    private val draftPrefs: SharedPreferences by lazy {
+        appContext.getSharedPreferences(DRAFT_PREFS_NAME, Context.MODE_PRIVATE)
     }
 
     fun listHosts(): List<SavedHost> {
@@ -52,12 +71,39 @@ class HostStore(context: Context) {
     }
 
     fun upsertHost(host: SavedHost) {
-        val existing = listHosts().filterNot { it.origin == host.origin }
-        val updated = listOf(host.copy(lastConnectedAt = System.currentTimeMillis())) + existing
+        val currentList = listHosts()
+        val previous = currentList.firstOrNull { it.origin == host.origin }
+        val preservedCustomName = host.customName?.trim()?.ifEmpty { null }
+            ?: previous?.customName?.trim()?.ifEmpty { null }
+        val merged = host.copy(
+            lastConnectedAt = System.currentTimeMillis(),
+            customName = preservedCustomName,
+        )
+        val remaining = currentList.filterNot { it.origin == host.origin }
+        val updated = listOf(merged) + remaining
         prefs.edit()
             .putString(KEY_HOSTS, json.encodeToString(updated))
-            .putString(KEY_ACTIVE_ORIGIN, host.origin)
+            .putString(KEY_ACTIVE_ORIGIN, merged.origin)
             .apply()
+    }
+
+    fun renameHost(origin: String, customName: String?): SavedHost? {
+        val normalized = customName?.trim()?.ifEmpty { null }
+        val currentList = listHosts()
+        var renamed: SavedHost? = null
+        val updated = currentList.map { host ->
+            if (host.origin == origin) {
+                host.copy(customName = normalized).also { renamed = it }
+            } else {
+                host
+            }
+        }
+        if (renamed != null) {
+            prefs.edit()
+                .putString(KEY_HOSTS, json.encodeToString(updated))
+                .apply()
+        }
+        return renamed
     }
 
     fun setActiveOrigin(origin: String?) {
@@ -71,6 +117,7 @@ class HostStore(context: Context) {
             .putString(KEY_HOSTS, json.encodeToString(remaining))
             .putString(KEY_ACTIVE_ORIGIN, nextActive)
             .apply()
+        clearDraftsForOrigin(origin)
     }
 
     fun backgroundMonitorEnabled(): Boolean = prefs.getBoolean(KEY_BG_MONITOR, false)
@@ -79,10 +126,78 @@ class HostStore(context: Context) {
         prefs.edit().putBoolean(KEY_BG_MONITOR, enabled).apply()
     }
 
+    @Synchronized
+    fun getDraft(origin: String, threadId: String): ThreadDraft {
+        val key = draftKey(origin, threadId)
+        return loadDraftMap()[key] ?: ThreadDraft()
+    }
+
+    @Synchronized
+    fun saveDraft(origin: String, threadId: String, text: String, files: List<String>) {
+        val key = draftKey(origin, threadId)
+        val map = loadDraftMap().toMutableMap()
+        if (text.isEmpty() && files.isEmpty()) {
+            if (map.remove(key) != null) {
+                persistDraftMap(map)
+            }
+            return
+        }
+        map[key] = ThreadDraft(
+            text = text,
+            files = files.distinct(),
+            updatedAt = System.currentTimeMillis(),
+        )
+        if (map.size > MAX_DRAFTS) {
+            val trimmed = map.entries
+                .sortedByDescending { it.value.updatedAt }
+                .take(MAX_DRAFTS)
+                .associate { it.key to it.value }
+            persistDraftMap(trimmed)
+        } else {
+            persistDraftMap(map)
+        }
+    }
+
+    @Synchronized
+    fun clearDraft(origin: String, threadId: String) {
+        val key = draftKey(origin, threadId)
+        val map = loadDraftMap().toMutableMap()
+        if (map.remove(key) != null) {
+            persistDraftMap(map)
+        }
+    }
+
+    @Synchronized
+    private fun clearDraftsForOrigin(origin: String) {
+        val prefix = "$origin::"
+        val map = loadDraftMap()
+        val filtered = map.filterKeys { !it.startsWith(prefix) }
+        if (filtered.size != map.size) {
+            persistDraftMap(filtered)
+        }
+    }
+
+    private fun draftKey(origin: String, threadId: String): String = "$origin::$threadId"
+
+    private fun loadDraftMap(): Map<String, ThreadDraft> {
+        val raw = draftPrefs.getString(KEY_DRAFTS, null) ?: return emptyMap()
+        return runCatching { json.decodeFromString<Map<String, ThreadDraft>>(raw) }
+            .getOrDefault(emptyMap())
+    }
+
+    private fun persistDraftMap(map: Map<String, ThreadDraft>) {
+        draftPrefs.edit()
+            .putString(KEY_DRAFTS, json.encodeToString(map))
+            .apply()
+    }
+
     private companion object {
         const val PREFS_NAME = "verre_secure_hosts"
         const val KEY_HOSTS = "hosts_v1"
         const val KEY_ACTIVE_ORIGIN = "active_origin"
         const val KEY_BG_MONITOR = "bg_monitor_enabled"
+        const val DRAFT_PREFS_NAME = "verre_composer_drafts"
+        const val KEY_DRAFTS = "drafts_v1"
+        const val MAX_DRAFTS = 50
     }
 }

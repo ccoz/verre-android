@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,14 +17,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,6 +50,7 @@ import dev.verre.mobile.ui.components.VerreButtonStyle
 import dev.verre.mobile.ui.components.VerreCard
 import dev.verre.mobile.ui.components.VerreCircleIconButton
 import dev.verre.mobile.ui.components.VerreHairlineDivider
+import dev.verre.mobile.ui.components.VerreInputField
 import dev.verre.mobile.ui.components.VerreSwitch
 import dev.verre.mobile.ui.components.VerreTopBar
 import dev.verre.mobile.ui.theme.VerrePalette
@@ -63,6 +68,8 @@ fun SettingsScreen(
     val c = VerrePalette.colors
     val scope = rememberCoroutineScope()
     var confirmRevoke by remember { mutableStateOf(false) }
+    var renameDialogOpen by remember { mutableStateOf(false) }
+    var renameDraft by remember { mutableStateOf("") }
 
     val notificationPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -114,7 +121,23 @@ fun SettingsScreen(
                     is FfiConnectionState.Unauthorized -> "Unauthorized"
                     FfiConnectionState.Disconnected -> "Disconnected"
                 }
-                SettingKvRow("Server", info?.hostname ?: host?.label ?: "—")
+                SettingKvRow(
+                    label = "Server",
+                    value = host?.displayName ?: "—",
+                    editable = host != null,
+                    onClick = if (host != null) {
+                        {
+                            renameDraft = host.customName ?: host.displayName
+                            renameDialogOpen = true
+                        }
+                    } else {
+                        null
+                    },
+                )
+                if (info != null && info.hostname.isNotBlank() && info.hostname != host?.displayName) {
+                    VerreHairlineDivider()
+                    SettingKvRow("Hostname", info.hostname, mono = true)
+                }
                 VerreHairlineDivider()
                 SettingKvRow("Origin", host?.origin ?: "—", mono = true)
                 VerreHairlineDivider()
@@ -284,6 +307,58 @@ fun SettingsScreen(
         }
     }
 
+    if (renameDialogOpen) {
+        val activeHost = uiState.activeHost
+        AlertDialog(
+            onDismissRequest = { renameDialogOpen = false },
+            containerColor = c.card,
+            title = { Text("Server name", style = VerreType.navTitle, color = c.ink) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Shown on the home screen and in Settings for ${activeHost?.origin ?: "this host"}.",
+                        style = VerreType.facts,
+                        color = c.ink2,
+                    )
+                    VerreInputField(
+                        value = renameDraft,
+                        onValueChange = { renameDraft = it },
+                        placeholder = activeHost?.label ?: "My Workstation",
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (activeHost != null) {
+                            sessionManager.renameHost(activeHost.origin, renameDraft)
+                        }
+                        renameDialogOpen = false
+                    },
+                ) {
+                    Text("Save", color = c.control)
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (activeHost?.customName != null) {
+                        TextButton(
+                            onClick = {
+                                sessionManager.renameHost(activeHost.origin, null)
+                                renameDialogOpen = false
+                            },
+                        ) {
+                            Text("Reset", color = c.ink2)
+                        }
+                    }
+                    TextButton(onClick = { renameDialogOpen = false }) {
+                        Text("Cancel", color = c.ink2)
+                    }
+                }
+            },
+        )
+    }
+
     if (confirmRevoke) {
         AlertDialog(
             onDismissRequest = { confirmRevoke = false },
@@ -354,11 +429,14 @@ private fun SettingKvRow(
     label: String,
     value: String,
     mono: Boolean = false,
+    editable: Boolean = false,
+    onClick: (() -> Unit)? = null,
 ) {
     val c = VerrePalette.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
@@ -369,12 +447,27 @@ private fun SettingKvRow(
             color = c.ink2,
         )
         Spacer(Modifier.width(14.dp))
-        Text(
-            text = value,
-            style = if (mono) VerreType.monoSmall else VerreType.body,
-            color = c.ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = value,
+                style = if (mono) VerreType.monoSmall else VerreType.body,
+                color = c.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (editable) {
+                Icon(
+                    imageVector = Icons.Default.Edit,
+                    contentDescription = "Edit $label",
+                    tint = c.faint,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+        }
     }
 }

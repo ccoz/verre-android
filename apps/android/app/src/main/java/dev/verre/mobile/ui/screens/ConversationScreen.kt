@@ -1,10 +1,17 @@
 package dev.verre.mobile.ui.screens
 
 import android.Manifest
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -34,18 +42,21 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -68,16 +79,21 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,26 +102,71 @@ import dev.verre.mobile.data.AudioRecorder
 import dev.verre.mobile.data.SessionUiState
 import dev.verre.mobile.data.VerreSessionManager
 import dev.verre.mobile.ffi.FfiConfigOption
+import dev.verre.mobile.ffi.FfiImageAttachment
 import dev.verre.mobile.ffi.FfiInteractionRequest
 import dev.verre.mobile.ffi.FfiItemKind
+import dev.verre.mobile.ffi.FfiMentionTarget
 import dev.verre.mobile.ffi.FfiRawEntry
+import dev.verre.mobile.ffi.FfiSlashCommand
 import dev.verre.mobile.ffi.FfiThreadStatus
 import dev.verre.mobile.ffi.FfiThreadTimeline
 import dev.verre.mobile.ffi.FfiTimelineItem
 import dev.verre.mobile.ffi.FfiToolCall
+import dev.verre.mobile.ui.components.DiffStats
+import dev.verre.mobile.ui.components.MdLinkTarget
 import dev.verre.mobile.ui.components.VerreButton
 import dev.verre.mobile.ui.components.VerreButtonStyle
 import dev.verre.mobile.ui.components.VerreCard
 import dev.verre.mobile.ui.components.VerreCircleIconButton
+import dev.verre.mobile.ui.components.VerreDiffBlock
 import dev.verre.mobile.ui.components.VerreHairlineDivider
 import dev.verre.mobile.ui.components.VerreInputField
 import dev.verre.mobile.ui.components.VerreMarkdown
+import dev.verre.mobile.ui.components.VerreOptionPickerSheet
+import dev.verre.mobile.ui.components.VerreTerminalBlock
 import dev.verre.mobile.ui.components.VerreTopBar
+import dev.verre.mobile.ui.components.computeDiffStats
+import dev.verre.mobile.ui.components.formatChoiceLabel
+import dev.verre.mobile.ui.components.isDangerChoice
+import dev.verre.mobile.ui.components.optionCategoryIcon
+import dev.verre.mobile.ui.components.partitionConfigOptions
+import dev.verre.mobile.ui.components.unwrapShellCommand
 import dev.verre.mobile.ui.theme.VerrePalette
 import dev.verre.mobile.ui.theme.VerreType
 import dev.verre.mobile.ui.theme.tabular
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import kotlin.math.roundToInt
+
+private data class LocalImageDraft(
+    val id: String,
+    val preview: Bitmap,
+    val attachment: FfiImageAttachment,
+)
+
+private sealed interface MentionSuggestion {
+    val key: String
+    val badge: String
+    val label: String
+    val detail: String?
+
+    data class WorkspaceFile(val path: String) : MentionSuggestion {
+        override val key: String get() = "file:$path"
+        override val badge: String get() = "file"
+        override val label: String get() = path
+        override val detail: String? get() = null
+    }
+
+    data class AgentTarget(val target: FfiMentionTarget) : MentionSuggestion {
+        override val key: String get() = "${target.kind}:${target.name}"
+        override val badge: String get() = target.kind
+        override val label: String get() = target.name
+        override val detail: String? get() = target.description
+    }
+}
 
 private sealed interface TimelineBlock {
     val key: String
@@ -161,6 +222,42 @@ private fun groupTimelineItems(items: List<FfiTimelineItem>): List<TimelineBlock
     return result
 }
 
+private suspend fun loadImageAttachmentFromUri(
+    context: Context,
+    uri: Uri,
+): LocalImageDraft? = withContext(Dispatchers.IO) {
+    runCatching {
+        val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: return@withContext null
+        val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
+            ?: return@withContext null
+        val maxSide = 2048
+        val scaled = if (decoded.width > maxSide || decoded.height > maxSide) {
+            val ratio = maxSide.toFloat() / maxOf(decoded.width, decoded.height).toFloat()
+            Bitmap.createScaledBitmap(
+                decoded,
+                (decoded.width * ratio).roundToInt().coerceAtLeast(1),
+                (decoded.height * ratio).roundToInt().coerceAtLeast(1),
+                true,
+            )
+        } else {
+            decoded
+        }
+        val out = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
+        val compressed = out.toByteArray()
+        val b64 = Base64.encodeToString(compressed, Base64.NO_WRAP)
+        LocalImageDraft(
+            id = "${uri}_${System.nanoTime()}",
+            preview = scaled,
+            attachment = FfiImageAttachment(
+                mimeType = "image/jpeg",
+                base64Data = b64,
+            ),
+        )
+    }.getOrNull()
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ConversationScreen(
@@ -171,6 +268,8 @@ fun ConversationScreen(
     onOpenThread: (String) -> Unit,
 ) {
     val c = VerrePalette.colors
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val scrolled by remember {
@@ -178,19 +277,30 @@ fun ConversationScreen(
     }
     val recorder = remember { AudioRecorder(scope) }
 
-    var loading by remember { mutableStateOf(true) }
-    var draftText by remember { mutableStateOf("") }
-    val attachedFiles = remember { mutableStateListOf<String>() }
-    var sending by remember { mutableStateOf(false) }
+    val initialDraft = remember(threadId, uiState.activeHost?.origin) {
+        sessionManager.getDraft(threadId)
+    }
+    var loading by remember(threadId) { mutableStateOf(true) }
+    var draftText by remember(threadId) { mutableStateOf(initialDraft.text) }
+    val attachedFiles = remember(threadId) {
+        mutableStateListOf<String>().apply { addAll(initialDraft.files) }
+    }
+    val attachedImages = remember(threadId) { mutableStateListOf<LocalImageDraft>() }
+    var sending by remember(threadId) { mutableStateOf(false) }
     var recordingVoice by remember { mutableStateOf(false) }
     var transcribingVoice by remember { mutableStateOf(false) }
 
     var showWorkspaceSheet by remember { mutableStateOf(false) }
+    var activeFileLink by remember { mutableStateOf<MdLinkTarget.File?>(null) }
     var showRawLogSheet by remember { mutableStateOf(false) }
     var rawEntries by remember { mutableStateOf<List<FfiRawEntry>>(emptyList()) }
     var showOverflowMenu by remember { mutableStateOf(false) }
     var activeOptionPicker by remember { mutableStateOf<FfiConfigOption?>(null) }
+    var showExtraOptionsSheet by remember { mutableStateOf(false) }
+
     var fileSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
+    var agentMentionTargets by remember { mutableStateOf<List<FfiMentionTarget>>(emptyList()) }
+    var loadedMentionKey by remember { mutableStateOf<String?>(null) }
 
     val timeline: FfiThreadTimeline? = uiState.timelines[threadId]
     val thread = timeline?.thread ?: uiState.threads.firstOrNull { it.id == threadId }
@@ -198,12 +308,34 @@ fun ConversationScreen(
     val isRunning = thread?.status == FfiThreadStatus.RUNNING
     val blocks = remember(timeline?.items) { groupTimelineItems(timeline?.items.orEmpty()) }
 
+    val latestDraftText by rememberUpdatedState(draftText)
+    val latestAttachedFiles by rememberUpdatedState(attachedFiles.toList())
+
+    // Debounced draft persistence so edits survive app kills too.
+    LaunchedEffect(threadId, draftText, attachedFiles.size) {
+        delay(220)
+        sessionManager.saveDraft(threadId, draftText, attachedFiles.toList())
+    }
+
     val micPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted && recorder.start()) {
             recordingVoice = true
             scope.launch { sessionManager.voiceWarmup() }
+        }
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(maxItems = 4),
+    ) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            uris.forEach { uri ->
+                loadImageAttachmentFromUri(context, uri)?.let { img ->
+                    attachedImages.add(img)
+                }
+            }
         }
     }
 
@@ -215,6 +347,8 @@ fun ConversationScreen(
 
     DisposableEffect(threadId) {
         onDispose {
+            // Immediately flush draft when navigating back so nothing is ever lost.
+            sessionManager.saveDraft(threadId, latestDraftText, latestAttachedFiles)
             if (recorder.isRecording) recorder.stop()
             scope.launch { sessionManager.closeThread(threadId) }
         }
@@ -226,31 +360,89 @@ fun ConversationScreen(
         }
     }
 
-    LaunchedEffect(draftText, thread?.cwd) {
-        val cwd = thread?.cwd
-        val match = Regex("(?:^|\\s)@([^\\s@]{1,64})$").find(draftText)
-        if (cwd != null && match != null) {
-            val query = match.groupValues[1]
-            sessionManager.findFiles(cwd, query)
-                .onSuccess { fileSuggestions = it.take(6) }
-                .onFailure { fileSuggestions = emptyList() }
-        } else {
-            fileSuggestions = emptyList()
-        }
+    fun appendMentionPath(path: String) {
+        val sep = if (draftText.isEmpty() || draftText.last().isWhitespace()) "" else " "
+        draftText = "$draftText$sep@$path "
+        if (path !in attachedFiles) attachedFiles.add(path)
     }
 
-    val unrecognizedSlashCommand = remember(draftText, timeline?.commands) {
+    // Detect active @mention query at end of composer text.
+    val mentionMatch = remember(draftText) {
+        Regex("(?:^|\\s)@([^\\s@]*)$").find(draftText)
+    }
+
+    // Fetch workspace file suggestions + agent mention targets (skills/plugins/apps) on @.
+    LaunchedEffect(mentionMatch?.value, thread?.cwd, agent?.id, agent?.mentionTargets) {
+        val cwd = thread?.cwd
+        if (mentionMatch == null || cwd.isNullOrBlank()) {
+            fileSuggestions = emptyList()
+            return@LaunchedEffect
+        }
+        val query = mentionMatch.groupValues[1]
+        if (agent?.mentionTargets == true) {
+            val cacheKey = "${agent.id}\n$cwd"
+            if (loadedMentionKey != cacheKey) {
+                sessionManager.agentMentions(agent.id, cwd)
+                    .onSuccess {
+                        agentMentionTargets = it
+                        loadedMentionKey = cacheKey
+                    }
+            }
+        }
+        delay(80)
+        sessionManager.findFiles(cwd, query)
+            .onSuccess { fileSuggestions = it.take(10) }
+            .onFailure { fileSuggestions = emptyList() }
+    }
+
+    val mentionSuggestions = remember(mentionMatch?.value, fileSuggestions, agentMentionTargets) {
+        if (mentionMatch == null) return@remember emptyList<MentionSuggestion>()
+        val query = mentionMatch.groupValues[1].lowercase()
+        val matchedTargets = agentMentionTargets
+            .filter {
+                query.isEmpty() ||
+                    it.name.lowercase().contains(query) ||
+                    (it.description?.lowercase()?.contains(query) == true)
+            }
+            .take(6)
+            .map { MentionSuggestion.AgentTarget(it) }
+        val matchedFiles = fileSuggestions
+            .take(8)
+            .map { MentionSuggestion.WorkspaceFile(it) }
+        matchedTargets + matchedFiles
+    }
+
+    // Detect active /slash command autocomplete (when input starts with / and no space yet).
+    val slashSuggestions = remember(draftText, timeline?.commands) {
+        val match = Regex("^/(\\S*)$").matchEntire(draftText) ?: return@remember emptyList<FfiSlashCommand>()
+        val query = match.groupValues[1].lowercase()
+        val commands = timeline?.commands.orEmpty()
+        commands.filter { cmd ->
+            query.isEmpty() ||
+                cmd.name.lowercase().contains(query) ||
+                (cmd.description?.lowercase()?.contains(query) == true)
+        }.take(8)
+    }
+
+    val unrecognizedSlashCommand = remember(draftText, timeline?.commands, slashSuggestions) {
         val trimmed = draftText.trimStart()
         if (!trimmed.startsWith("/")) {
             null
         } else {
             val cmdName = trimmed.substring(1).substringBefore(' ').trim()
-            if (cmdName.isEmpty()) {
+            if (cmdName.isEmpty() || slashSuggestions.isNotEmpty()) {
                 null
             } else {
                 val known = timeline?.commands?.any { it.name.equals(cmdName, ignoreCase = true) } == true
                 if (known) null else "/$cmdName"
             }
+        }
+    }
+
+    val handleOpenLink: (MdLinkTarget) -> Unit = { target ->
+        when (target) {
+            is MdLinkTarget.Web -> runCatching { uriHandler.openUri(target.url) }
+            is MdLinkTarget.File -> activeFileLink = target
         }
     }
 
@@ -487,35 +679,147 @@ fun ConversationScreen(
                     }
                 }
 
-                // @file mention quick pills
-                if (fileSuggestions.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                // /slash command autocomplete popup (matches Verre Desktop Composer.tsx)
+                if (slashSuggestions.isNotEmpty()) {
+                    VerreCard(
+                        cornerRadius = 16.dp,
+                        padding = PaddingValues(vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        fileSuggestions.forEach { path ->
-                            Surface(
-                                color = c.subtle,
-                                shape = RoundedCornerShape(999.dp),
-                                border = BorderStroke(0.5.dp, c.line),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .clickable {
-                                        draftText = draftText.replace(Regex("@[^\\s@]+$"), "@$path ")
-                                        if (path !in attachedFiles) attachedFiles.add(path)
-                                        fileSuggestions = emptyList()
-                                    },
-                            ) {
-                                Text(
-                                    text = "@$path",
-                                    style = VerreType.monoSmall,
-                                    color = c.ink,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 210.dp),
+                        ) {
+                            slashSuggestions.forEachIndexed { idx, cmd ->
+                                if (idx > 0) VerreHairlineDivider()
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            draftText = "/${cmd.name} "
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(
+                                                text = "/${cmd.name}",
+                                                style = VerreType.monoSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = c.ink,
+                                            )
+                                            cmd.inputHint?.takeIf { it.isNotBlank() }?.let { hint ->
+                                                Text(
+                                                    text = hint,
+                                                    style = VerreType.monoSmall,
+                                                    color = c.faint,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                        cmd.description?.takeIf { it.isNotBlank() }?.let { desc ->
+                                            Text(
+                                                text = desc,
+                                                style = VerreType.caption,
+                                                color = c.ink2,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    if (cmd.native) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(c.subtle)
+                                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                                        ) {
+                                            Text("native", style = VerreType.monoSmall, color = c.faint)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // @file and agent mention target popup (skills/plugins/apps + workspace files)
+                if (mentionSuggestions.isNotEmpty()) {
+                    VerreCard(
+                        cornerRadius = 16.dp,
+                        padding = PaddingValues(vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 210.dp),
+                        ) {
+                            items(mentionSuggestions, key = { it.key }) { item ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            when (item) {
+                                                is MentionSuggestion.WorkspaceFile -> {
+                                                    draftText = draftText.replace(
+                                                        Regex("@[^\\s@]*$"),
+                                                        "@${item.path} ",
+                                                    )
+                                                    if (item.path !in attachedFiles) {
+                                                        attachedFiles.add(item.path)
+                                                    }
+                                                }
+                                                is MentionSuggestion.AgentTarget -> {
+                                                    draftText = draftText.replace(
+                                                        Regex("@[^\\s@]*$"),
+                                                        "${item.target.insert} ",
+                                                    )
+                                                }
+                                            }
+                                            fileSuggestions = emptyList()
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(c.subtle)
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    ) {
+                                        Text(
+                                            text = item.badge,
+                                            style = VerreType.monoSmall,
+                                            color = if (item is MentionSuggestion.AgentTarget) c.control else c.ink3,
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = item.label,
+                                            style = VerreType.monoSmall,
+                                            color = c.ink,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        item.detail?.takeIf { it.isNotBlank() }?.let { desc ->
+                                            Text(
+                                                text = desc,
+                                                style = VerreType.caption,
+                                                color = c.ink3,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -545,9 +849,20 @@ fun ConversationScreen(
                         )
                     }
                 } else {
-                    val orderedOptions = remember(timeline?.options) {
-                        timeline?.options?.sortedBy { optionSlotRank(it.category) }.orEmpty()
+                    val (primaryOptions, extraOptions) = remember(timeline?.options) {
+                        partitionConfigOptions(timeline?.options.orEmpty())
                     }
+                    val contextPct = remember(timeline?.usage?.lastTurn) {
+                        val lt = timeline?.usage?.lastTurn
+                        val used = lt?.contextUsed
+                        val win = lt?.contextWindow
+                        if (used != null && win != null && win > 0uL) {
+                            ((used.toDouble() / win.toDouble()) * 100.0).roundToInt().coerceIn(0, 100)
+                        } else {
+                            null
+                        }
+                    }
+
                     Surface(
                         color = c.composerCard,
                         shape = RoundedCornerShape(22.dp),
@@ -558,9 +873,83 @@ fun ConversationScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 10.dp),
+                                .padding(start = 14.dp, end = 10.dp, top = 11.dp, bottom = 9.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
+                            // Attached image thumbnails & @file chips
+                            if (attachedImages.isNotEmpty() || attachedFiles.isNotEmpty()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    attachedImages.forEach { img ->
+                                        Box(modifier = Modifier.size(54.dp)) {
+                                            Image(
+                                                bitmap = img.preview.asImageBitmap(),
+                                                contentDescription = "Attached image",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .border(0.5.dp, c.line, RoundedCornerShape(10.dp)),
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(2.dp)
+                                                    .size(18.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color.Black.copy(alpha = 0.65f))
+                                                    .clickable { attachedImages.remove(img) },
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Close,
+                                                    contentDescription = "Remove image",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(11.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                    attachedFiles.forEach { file ->
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(c.subtle)
+                                                .border(0.5.dp, c.lineSubtle, RoundedCornerShape(8.dp))
+                                                .padding(start = 7.dp, end = 5.dp, top = 4.dp, bottom = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Description,
+                                                contentDescription = null,
+                                                tint = c.ink3,
+                                                modifier = Modifier.size(12.dp),
+                                            )
+                                            Text(
+                                                text = file.substringAfterLast('/'),
+                                                style = VerreType.monoSmall,
+                                                color = c.ink2,
+                                                maxLines = 1,
+                                            )
+                                            Icon(
+                                                imageVector = Icons.Default.Close,
+                                                contentDescription = "Remove file",
+                                                tint = c.faint,
+                                                modifier = Modifier
+                                                    .size(13.dp)
+                                                    .clickable { attachedFiles.remove(file) },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
                             Box(modifier = Modifier.fillMaxWidth()) {
                                 if (draftText.isEmpty()) {
                                     Text(
@@ -588,7 +977,32 @@ fun ConversationScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                // Fixed-order capability option chips inside composer
+                                // Image attachment button when agent supports image input
+                                if (agent?.imageInput == true) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(c.subtle)
+                                            .clickable {
+                                                photoPickerLauncher.launch(
+                                                    PickVisualMediaRequest(
+                                                        ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                                    ),
+                                                )
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.AddPhotoAlternate,
+                                            contentDescription = "Attach image",
+                                            tint = c.ink2,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+
+                                // Fixed-order capability option chips inside composer (matching Composer.tsx)
                                 Row(
                                     modifier = Modifier
                                         .weight(1f)
@@ -596,31 +1010,89 @@ fun ConversationScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    orderedOptions.forEach { option ->
+                                    primaryOptions.forEach { option ->
                                         val activeChoice =
                                             option.choices.firstOrNull { it.value == option.currentValue }
+                                        val danger = isDangerChoice(option, activeChoice)
                                         Row(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(9.dp))
-                                                .background(c.subtle)
+                                                .background(if (danger) c.dangerTint else c.subtle)
+                                                .then(
+                                                    if (danger) {
+                                                        Modifier.border(0.5.dp, c.dangerBorder, RoundedCornerShape(9.dp))
+                                                    } else {
+                                                        Modifier
+                                                    },
+                                                )
                                                 .clickable { activeOptionPicker = option }
-                                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                                                .padding(horizontal = 8.dp, vertical = 5.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
+                                            Icon(
+                                                imageVector = optionCategoryIcon(option, activeChoice),
+                                                contentDescription = null,
+                                                tint = if (danger) c.danger else c.ink3,
+                                                modifier = Modifier.size(13.dp),
+                                            )
                                             Text(
-                                                text = activeChoice?.name
+                                                text = activeChoice?.let { formatChoiceLabel(option, it) }
                                                     ?: option.currentValue.ifBlank { option.name },
                                                 style = VerreType.caption,
-                                                color = c.ink2,
+                                                color = if (danger) c.danger else c.ink2,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                             Icon(
                                                 imageVector = Icons.Default.KeyboardArrowDown,
                                                 contentDescription = null,
-                                                tint = c.faint,
+                                                tint = if (danger) c.danger else c.faint,
                                                 modifier = Modifier.size(14.dp),
+                                            )
+                                        }
+                                    }
+
+                                    if (extraOptions.isNotEmpty()) {
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(9.dp))
+                                                .background(c.subtle)
+                                                .clickable { showExtraOptionsSheet = true }
+                                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Tune,
+                                                contentDescription = "More options",
+                                                tint = c.ink3,
+                                                modifier = Modifier.size(13.dp),
+                                            )
+                                            Text(
+                                                text = "+${extraOptions.size}",
+                                                style = VerreType.caption.tabular,
+                                                color = c.ink2,
+                                            )
+                                        }
+                                    }
+
+                                    if (contextPct != null) {
+                                        val ctxColor = when {
+                                            contextPct >= 90 -> c.danger
+                                            contextPct >= 75 -> c.attention
+                                            else -> c.faint
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(c.subtle.copy(alpha = 0.7f))
+                                                .padding(horizontal = 7.dp, vertical = 4.dp),
+                                        ) {
+                                            Text(
+                                                text = "$contextPct%",
+                                                style = VerreType.monoSmall.tabular,
+                                                color = ctxColor,
                                             )
                                         }
                                     }
@@ -675,8 +1147,9 @@ fun ConversationScreen(
                                 }
 
                                 // Monochrome circular Send / Stop button
-                                val showStop = isRunning && draftText.isBlank()
-                                val canSend = !sending && draftText.isNotBlank()
+                                val hasPayload = draftText.isNotBlank() || attachedImages.isNotEmpty()
+                                val showStop = isRunning && !hasPayload
+                                val canSend = !sending && hasPayload
                                 Box(
                                     modifier = Modifier
                                         .size(34.dp)
@@ -689,16 +1162,26 @@ fun ConversationScreen(
                                             } else {
                                                 val textToSend = draftText
                                                 val filesToSend = attachedFiles.toList()
+                                                val imagesToSend = attachedImages.toList()
                                                 draftText = ""
                                                 attachedFiles.clear()
+                                                attachedImages.clear()
+                                                sessionManager.clearDraft(threadId)
                                                 scope.launch {
                                                     sending = true
-                                                    sessionManager.sendMessage(
+                                                    val res = sessionManager.sendMessage(
                                                         threadId = threadId,
                                                         text = textToSend,
                                                         files = filesToSend,
-                                                        images = emptyList(),
+                                                        images = imagesToSend.map { it.attachment },
                                                     )
+                                                    if (res.isFailure && draftText.isEmpty()) {
+                                                        // Restore draft on immediate failure so input isn't lost.
+                                                        draftText = textToSend
+                                                        attachedFiles.addAll(filesToSend)
+                                                        attachedImages.addAll(imagesToSend)
+                                                        sessionManager.saveDraft(threadId, textToSend, filesToSend)
+                                                    }
                                                     sending = false
                                                 }
                                             }
@@ -708,7 +1191,7 @@ fun ConversationScreen(
                                     Icon(
                                         imageVector = if (showStop) Icons.Default.Stop else Icons.Default.ArrowUpward,
                                         contentDescription = if (showStop) "Stop" else "Send",
-                                        tint = if (showStop) androidx.compose.ui.graphics.Color.White else c.onFill,
+                                        tint = if (showStop) Color.White else c.onFill,
                                         modifier = Modifier.size(18.dp),
                                     )
                                 }
@@ -759,13 +1242,23 @@ fun ConversationScreen(
                         is TimelineBlock.WorkGroup -> {
                             WorkGroupRow(
                                 steps = block.steps,
+                                cwd = thread?.cwd,
                                 onOpenChildThread = onOpenThread,
+                                onOpenLink = handleOpenLink,
+                                onPreviewFile = { relPath ->
+                                    activeFileLink = MdLinkTarget.File(
+                                        path = relPath,
+                                        line = null,
+                                        label = relPath,
+                                    )
+                                },
                             )
                         }
                         is TimelineBlock.Single -> {
                             SingleTimelineItem(
                                 item = block.item,
                                 copyText = block.copyText,
+                                onOpenLink = handleOpenLink,
                                 onRespondPermission = { reqId, optId ->
                                     scope.launch { sessionManager.respondPermission(threadId, reqId, optId) }
                                 },
@@ -786,8 +1279,25 @@ fun ConversationScreen(
     if (showWorkspaceSheet && !thread?.cwd.isNullOrBlank()) {
         WorkspaceSheet(
             cwd = thread!!.cwd!!,
+            timelineItems = timeline?.items.orEmpty(),
             sessionManager = sessionManager,
+            onMentionFile = { relPath -> appendMentionPath(relPath) },
             onDismiss = { showWorkspaceSheet = false },
+        )
+    }
+
+    activeFileLink?.let { fileTarget ->
+        FileLinkSheet(
+            target = fileTarget,
+            threadCwd = thread?.cwd,
+            projects = uiState.projects,
+            sessionManager = sessionManager,
+            onMentionFile = if (!thread?.cwd.isNullOrBlank()) {
+                { relPath -> appendMentionPath(relPath) }
+            } else {
+                null
+            },
+            onDismiss = { activeFileLink = null },
         )
     }
 
@@ -822,77 +1332,99 @@ fun ConversationScreen(
         }
     }
 
-    activeOptionPicker?.let { option ->
+    if (showExtraOptionsSheet) {
+        val (_, extraOptions) = remember(timeline?.options) {
+            partitionConfigOptions(timeline?.options.orEmpty())
+        }
         ModalBottomSheet(
-            onDismissRequest = { activeOptionPicker = null },
+            onDismissRequest = { showExtraOptionsSheet = false },
             containerColor = c.card,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(option.name, style = VerreType.navTitle, color = c.ink)
-                Spacer(Modifier.height(10.dp))
-                option.choices.forEachIndexed { idx, choice ->
+                Text("More options", style = VerreType.navTitle, color = c.ink)
+                Spacer(Modifier.height(4.dp))
+                extraOptions.forEachIndexed { idx, opt ->
                     if (idx > 0) VerreHairlineDivider()
-                    val selected = choice.value == option.currentValue
+                    val active = opt.choices.firstOrNull { it.value == opt.currentValue }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                activeOptionPicker = null
-                                scope.launch {
-                                    sessionManager.setThreadOption(threadId, option.id, choice.value)
-                                }
+                                showExtraOptionsSheet = false
+                                activeOptionPicker = opt
                             }
                             .padding(vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = choice.name,
-                                style = VerreType.rowTitle,
-                                color = if (choice.danger) c.danger else c.ink,
-                            )
-                            choice.description?.let { desc ->
-                                Text(
-                                    text = desc,
-                                    style = VerreType.facts,
-                                    color = c.ink2,
-                                )
-                            }
-                        }
-                        if (selected) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = "Selected",
-                                tint = c.control,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
+                        Text(opt.name, style = VerreType.rowTitle, color = c.ink)
+                        Text(
+                            text = active?.let { formatChoiceLabel(opt, it) } ?: opt.currentValue,
+                            style = VerreType.facts,
+                            color = c.ink2,
+                        )
                     }
                 }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
             }
         }
     }
+
+    activeOptionPicker?.let { option ->
+        VerreOptionPickerSheet(
+            option = option,
+            currentValue = option.currentValue,
+            onSelect = { value ->
+                activeOptionPicker = null
+                scope.launch {
+                    sessionManager.setThreadOption(threadId, option.id, value)
+                }
+            },
+            onDismiss = { activeOptionPicker = null },
+        )
+    }
+}
+
+private fun reasoningPreviewLine(text: String, streaming: Boolean): String {
+    val flat = text.replace("**", "").replace(Regex("\\s+"), " ").trim()
+    if (!streaming) return flat.take(120)
+    val heading = Regex("^[ \\t]*\\*\\*(.+?)\\*\\*[ \\t]*$", RegexOption.MULTILINE)
+        .findAll(text)
+        .lastOrNull()
+        ?.groupValues
+        ?.getOrNull(1)
+    if (!heading.isNullOrBlank()) return heading.replace(Regex("\\s+"), " ").trim()
+    return flat.takeLast(120).trim()
 }
 
 /**
- * Quiet progressive-disclosure WorkGroup matching Kettu's minimalist work rail:
+ * Quiet progressive-disclosure WorkGroup matching Verre Desktop's WorkLog:
  * - Single step renders as one clean row (no redundant wrapper)
  * - Multiple steps collapse into a single "Worked · N steps" line expanding along a hairline rail
  */
 @Composable
 private fun WorkGroupRow(
     steps: List<FfiTimelineItem>,
+    cwd: String?,
     onOpenChildThread: (String) -> Unit,
+    onOpenLink: (MdLinkTarget) -> Unit,
+    onPreviewFile: (String) -> Unit,
 ) {
     val c = VerrePalette.colors
     if (steps.size == 1) {
-        WorkStepRow(step = steps.first(), onOpenChildThread = onOpenChildThread)
+        WorkStepRow(
+            step = steps.first(),
+            cwd = cwd,
+            onOpenChildThread = onOpenChildThread,
+            onOpenLink = onOpenLink,
+            onPreviewFile = onPreviewFile,
+        )
         return
     }
 
@@ -954,7 +1486,13 @@ private fun WorkGroupRow(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 steps.forEach { step ->
-                    WorkStepRow(step = step, onOpenChildThread = onOpenChildThread)
+                    WorkStepRow(
+                        step = step,
+                        cwd = cwd,
+                        onOpenChildThread = onOpenChildThread,
+                        onOpenLink = onOpenLink,
+                        onPreviewFile = onPreviewFile,
+                    )
                 }
             }
         }
@@ -964,27 +1502,42 @@ private fun WorkGroupRow(
 @Composable
 private fun WorkStepRow(
     step: FfiTimelineItem,
+    cwd: String?,
     onOpenChildThread: (String) -> Unit,
+    onOpenLink: (MdLinkTarget) -> Unit,
+    onPreviewFile: (String) -> Unit,
 ) {
     val c = VerrePalette.colors
     var expanded by remember(step.id) { mutableStateOf(false) }
 
     when (val k = step.kind) {
         is FfiItemKind.Reasoning -> {
+            val preview = remember(k.text, k.streaming) { reasoningPreviewLine(k.text, k.streaming) }
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
+                        .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { expanded = !expanded }
                         .padding(vertical = 3.dp, horizontal = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
                         text = if (k.streaming) "Thinking…" else "Thought",
-                        style = VerreType.facts,
-                        color = c.ink3,
+                        style = VerreType.facts.copy(fontWeight = FontWeight.Medium),
+                        color = c.ink2,
                     )
+                    if (!expanded && preview.isNotEmpty()) {
+                        Text(
+                            text = preview,
+                            style = VerreType.caption,
+                            color = c.faint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                     Icon(
                         imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ChevronRight,
                         contentDescription = null,
@@ -994,23 +1547,27 @@ private fun WorkStepRow(
                 }
                 AnimatedVisibility(visible = expanded) {
                     SelectionContainer {
-                        Text(
-                            text = k.text,
-                            style = VerreType.facts,
-                            color = c.ink2,
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 4.dp, bottom = 4.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(c.subtle)
                                 .padding(10.dp),
-                        )
+                        ) {
+                            VerreMarkdown(text = k.text, onOpenLink = onOpenLink)
+                        }
                     }
                 }
             }
         }
         is FfiItemKind.ToolCall -> {
-            ToolStepRow(tool = k.tool, onOpenChildThread = onOpenChildThread)
+            ToolStepRow(
+                tool = k.tool,
+                cwd = cwd,
+                onOpenChildThread = onOpenChildThread,
+                onPreviewFile = onPreviewFile,
+            )
         }
         else -> Unit
     }
@@ -1019,7 +1576,9 @@ private fun WorkStepRow(
 @Composable
 private fun ToolStepRow(
     tool: FfiToolCall,
+    cwd: String?,
     onOpenChildThread: (String) -> Unit,
+    onPreviewFile: (String) -> Unit,
 ) {
     val c = VerrePalette.colors
     var expanded by remember(tool.callId) { mutableStateOf(false) }
@@ -1027,6 +1586,30 @@ private fun ToolStepRow(
         "failed" -> c.danger
         "in_progress", "pending" -> c.control
         else -> c.faint
+    }
+
+    val displayTitle = remember(tool.kind, tool.title, tool.name) {
+        val raw = tool.title.ifBlank { tool.name ?: tool.kind }
+        if (tool.kind == "execute") {
+            val unwrapped = unwrapShellCommand(raw)
+            val firstLine = unwrapped.lines().firstOrNull { it.isNotBlank() } ?: unwrapped
+            if (unwrapped.lines().count { it.isNotBlank() } > 1) "$firstLine …" else firstLine
+        } else {
+            raw
+        }
+    }
+
+    val toolDiffStats = remember(tool.content) {
+        var adds = 0
+        var dels = 0
+        tool.content.forEach { block ->
+            if (block.kind == "diff") {
+                val st = computeDiffStats(block.unifiedDiff, block.oldText, block.newText)
+                adds += st.adds
+                dels += st.dels
+            }
+        }
+        DiffStats(adds, dels)
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -1046,13 +1629,31 @@ private fun ToolStepRow(
                     .background(statusDot),
             )
             Text(
-                text = tool.title.ifBlank { tool.name ?: tool.kind },
+                text = displayTitle,
                 style = VerreType.facts,
                 color = c.ink2,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            if (toolDiffStats.total > 0) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (toolDiffStats.adds > 0) {
+                        Text(
+                            text = "+${toolDiffStats.adds}",
+                            style = VerreType.monoSmall.tabular,
+                            color = c.diffAddText,
+                        )
+                    }
+                    if (toolDiffStats.dels > 0) {
+                        Text(
+                            text = "-${toolDiffStats.dels}",
+                            style = VerreType.monoSmall.tabular,
+                            color = c.diffDelText,
+                        )
+                    }
+                }
+            }
             Icon(
                 imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                 contentDescription = null,
@@ -1062,63 +1663,80 @@ private fun ToolStepRow(
         }
 
         AnimatedVisibility(visible = expanded) {
+            val hasRichContent = tool.content.any { it.kind == "diff" || it.kind == "terminal" }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(c.codeBlock)
-                    .border(0.5.dp, c.lineSubtle, RoundedCornerShape(10.dp))
-                    .padding(10.dp),
+                    .padding(top = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                tool.inputJson?.let { input ->
-                    Text(
-                        text = input.take(1200),
-                        style = VerreType.monoSmall,
-                        color = c.ink2,
-                    )
+                if (!hasRichContent) {
+                    tool.inputJson?.takeIf { it.isNotBlank() }?.let { input ->
+                        Text(
+                            text = input.take(1500),
+                            style = VerreType.monoSmall,
+                            color = c.ink2,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(c.codeBlock)
+                                .border(0.5.dp, c.lineSubtle, RoundedCornerShape(10.dp))
+                                .padding(10.dp),
+                        )
+                    }
                 }
                 tool.content.forEach { block ->
                     when (block.kind) {
                         "terminal" -> {
-                            block.command?.let { cmd ->
-                                Text(
-                                    text = "$ $cmd",
-                                    style = VerreType.monoSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = c.ink,
-                                )
-                            }
-                            block.text?.takeIf { it.isNotBlank() }?.let { out ->
-                                Text(
-                                    text = out.take(2000),
-                                    style = VerreType.monoSmall,
-                                    color = c.ink2,
-                                )
-                            }
+                            VerreTerminalBlock(
+                                command = block.command,
+                                output = block.text,
+                                exitCode = block.exitCode,
+                            )
                         }
                         "diff" -> {
-                            block.path?.let { path ->
-                                Text(
-                                    text = path,
-                                    style = VerreType.monoSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = c.ink,
-                                )
+                            VerreDiffBlock(
+                                path = block.path,
+                                unifiedDiff = block.unifiedDiff,
+                                oldText = block.oldText,
+                                newText = block.newText,
+                                cwd = cwd,
+                                maxHeight = 280.dp,
+                                onPreviewFile = onPreviewFile,
+                            )
+                        }
+                        "image" -> {
+                            val bmp = remember(block.imageBase64) {
+                                block.imageBase64?.let { b64 ->
+                                    runCatching {
+                                        val bytes = Base64.decode(b64, Base64.DEFAULT)
+                                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                    }.getOrNull()
+                                }
                             }
-                            block.unifiedDiff?.let { unified ->
-                                Text(
-                                    text = unified.take(2000),
-                                    style = VerreType.monoSmall,
-                                    color = c.ink2,
+                            if (bmp != null) {
+                                Image(
+                                    bitmap = bmp.asImageBitmap(),
+                                    contentDescription = "Tool output image",
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .border(0.5.dp, c.lineSubtle, RoundedCornerShape(10.dp)),
                                 )
                             }
                         }
                         else -> {
-                            block.text?.let { txt ->
+                            block.text?.takeIf { it.isNotBlank() }?.let { txt ->
                                 Text(
-                                    text = txt.take(1500),
-                                    style = VerreType.facts,
+                                    text = txt.take(2000),
+                                    style = VerreType.monoSmall,
                                     color = c.ink2,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(c.codeBlock)
+                                        .border(0.5.dp, c.lineSubtle, RoundedCornerShape(10.dp))
+                                        .padding(10.dp),
                                 )
                             }
                         }
@@ -1141,6 +1759,7 @@ private fun ToolStepRow(
 private fun SingleTimelineItem(
     item: FfiTimelineItem,
     copyText: String?,
+    onOpenLink: (MdLinkTarget) -> Unit,
     onRespondPermission: (String, String) -> Unit,
     onRespondQuestions: (String, Map<String, List<String>>) -> Unit,
     onCancelRequest: (String) -> Unit,
@@ -1192,7 +1811,7 @@ private fun SingleTimelineItem(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    VerreMarkdown(text = kind.text)
+                    VerreMarkdown(text = kind.text, onOpenLink = onOpenLink)
                     if (kind.streaming) {
                         Box(
                             modifier = Modifier
@@ -1328,7 +1947,6 @@ private fun InteractionRequestCard(
 ) {
     val c = VerrePalette.colors
     if (request.resolved) {
-        // Quiet resolved receipt
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1368,7 +1986,6 @@ private fun InteractionRequestCard(
         padding = PaddingValues(0.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        // Warm header strip
         Row(
             modifier = Modifier
                 .fillMaxWidth()

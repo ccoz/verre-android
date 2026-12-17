@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -85,8 +86,13 @@ import dev.verre.mobile.ui.components.VerreButtonStyle
 import dev.verre.mobile.ui.components.VerreCard
 import dev.verre.mobile.ui.components.VerreCircleIconButton
 import dev.verre.mobile.ui.components.VerreInputField
+import dev.verre.mobile.ui.components.VerreOptionPickerSheet
 import dev.verre.mobile.ui.components.VerrePill
 import dev.verre.mobile.ui.components.VerreTopBar
+import dev.verre.mobile.ui.components.formatChoiceLabel
+import dev.verre.mobile.ui.components.isDangerChoice
+import dev.verre.mobile.ui.components.optionCategoryIcon
+import dev.verre.mobile.ui.components.partitionConfigOptions
 import dev.verre.mobile.ui.theme.VerrePalette
 import dev.verre.mobile.ui.theme.VerreType
 import dev.verre.mobile.ui.theme.tabular
@@ -188,8 +194,11 @@ fun ThreadsScreen(
                         }
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            val serverTitle = uiState.activeHost?.displayName
+                                ?: uiState.appInfo?.hostname?.takeUnless { it.equals("localhost", ignoreCase = true) }
+                                ?: "Verre"
                             Text(
-                                text = uiState.appInfo?.hostname ?: uiState.activeHost?.label ?: "Verre",
+                                text = serverTitle,
                                 style = VerreType.navTitle,
                                 color = c.ink,
                                 maxLines = 1,
@@ -880,6 +889,7 @@ private fun NewThreadSheet(
     var promptText by remember { mutableStateOf("") }
     var options by remember { mutableStateOf<List<FfiConfigOption>>(emptyList()) }
     val selectedOptionValues = remember { mutableStateMapOf<String, String>() }
+    var activePickerOption by remember { mutableStateOf<FfiConfigOption?>(null) }
     var starting by remember { mutableStateOf(false) }
 
     LaunchedEffect(selectedAgentId, selectedCwd) {
@@ -889,7 +899,8 @@ private fun NewThreadSheet(
             agentId = selectedAgentId,
             cwd = selectedCwd.ifBlank { null },
         ).onSuccess { res ->
-            options = res.options.sortedBy { optionSlotRank(it.category) }
+            val (primary, extra) = partitionConfigOptions(res.options)
+            options = primary + extra
         }
     }
 
@@ -945,24 +956,52 @@ private fun NewThreadSheet(
                 }
             }
 
-            options.forEach { opt ->
-                if (opt.choices.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(
-                            text = opt.name,
-                            style = VerreType.caption,
-                            color = c.faint,
-                        )
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            val current = selectedOptionValues[opt.id] ?: opt.currentValue
-                            opt.choices.forEach { choice ->
-                                VerrePill(
-                                    label = choice.name,
-                                    selected = current == choice.value,
-                                    onClick = { selectedOptionValues[opt.id] = choice.value },
+            if (options.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    options.forEach { opt ->
+                        if (opt.choices.isNotEmpty()) {
+                            val currentVal = selectedOptionValues[opt.id] ?: opt.currentValue
+                            val activeChoice = opt.choices.firstOrNull { it.value == currentVal }
+                            val danger = isDangerChoice(opt, activeChoice)
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (danger) c.dangerTint else c.subtle)
+                                    .border(
+                                        0.5.dp,
+                                        if (danger) c.dangerBorder else c.lineSubtle,
+                                        RoundedCornerShape(10.dp),
+                                    )
+                                    .clickable { activePickerOption = opt }
+                                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = optionCategoryIcon(opt, activeChoice),
+                                    contentDescription = null,
+                                    tint = if (danger) c.danger else c.ink3,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                                Text(
+                                    text = activeChoice?.let { formatChoiceLabel(opt, it) }
+                                        ?: currentVal.ifBlank { opt.name },
+                                    style = VerreType.caption,
+                                    color = if (danger) c.danger else c.ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Icon(
+                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = if (danger) c.danger else c.faint,
+                                    modifier = Modifier.size(14.dp),
                                 )
                             }
                         }
@@ -1005,6 +1044,19 @@ private fun NewThreadSheet(
                     .padding(bottom = 14.dp),
             )
         }
+    }
+
+    activePickerOption?.let { opt ->
+        val currentVal = selectedOptionValues[opt.id] ?: opt.currentValue
+        VerreOptionPickerSheet(
+            option = opt,
+            currentValue = currentVal,
+            onSelect = { value ->
+                selectedOptionValues[opt.id] = value
+                activePickerOption = null
+            },
+            onDismiss = { activePickerOption = null },
+        )
     }
 }
 

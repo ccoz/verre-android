@@ -25,12 +25,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -78,12 +81,15 @@ fun PairingScreen(
     val c = VerrePalette.colors
     val scope = rememberCoroutineScope()
     var serverInput by rememberSaveable { mutableStateOf("") }
+    var serverNameInput by rememberSaveable { mutableStateOf("") }
     var codeInput by rememberSaveable { mutableStateOf("") }
     var deviceName by rememberSaveable { mutableStateOf(Build.MODEL ?: "Android") }
     var proposedSession by rememberSaveable { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
     var healthStatus by remember { mutableStateOf<String?>(null) }
+    var renamingHost by remember { mutableStateOf<SavedHost?>(null) }
+    var renameDraft by remember { mutableStateOf("") }
 
     fun applyLink(raw: String) {
         runCatching { parsePairingLink(raw) }.onSuccess { parsed ->
@@ -259,6 +265,14 @@ fun PairingScreen(
                     )
 
                     VerreInputField(
+                        value = serverNameInput,
+                        onValueChange = { serverNameInput = it },
+                        label = "Server name (optional)",
+                        placeholder = "e.g. Home Mac, Dev VPS",
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    )
+
+                    VerreInputField(
                         value = deviceName,
                         onValueChange = { deviceName = it },
                         label = "Device name",
@@ -318,6 +332,7 @@ fun PairingScreen(
                                     code = codeInput,
                                     deviceName = deviceName,
                                     proposedSession = proposal,
+                                    customName = serverNameInput.trim().ifEmpty { null },
                                 ).onSuccess {
                                     proposedSession = null
                                     onPaired()
@@ -373,7 +388,7 @@ fun PairingScreen(
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = host.label,
+                                    text = host.displayName,
                                     style = VerreType.rowTitle,
                                     color = c.ink,
                                     maxLines = 1,
@@ -385,6 +400,23 @@ fun PairingScreen(
                                     color = c.faint,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        renamingHost = host
+                                        renameDraft = host.customName ?: host.displayName
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = "Rename host",
+                                    tint = c.faint,
+                                    modifier = Modifier.size(15.dp),
                                 )
                             }
                             Box(
@@ -406,5 +438,42 @@ fun PairingScreen(
                 }
             }
         }
+    }
+
+    renamingHost?.let { host ->
+        AlertDialog(
+            onDismissRequest = { renamingHost = null },
+            containerColor = c.card,
+            title = { Text("Rename server", style = VerreType.navTitle, color = c.ink) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = host.origin,
+                        style = VerreType.monoSmall,
+                        color = c.faint,
+                    )
+                    VerreInputField(
+                        value = renameDraft,
+                        onValueChange = { renameDraft = it },
+                        placeholder = host.label,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        sessionManager.renameHost(host.origin, renameDraft)
+                        renamingHost = null
+                    },
+                ) {
+                    Text("Save", color = c.control)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renamingHost = null }) {
+                    Text("Cancel", color = c.ink2)
+                }
+            },
+        )
     }
 }
