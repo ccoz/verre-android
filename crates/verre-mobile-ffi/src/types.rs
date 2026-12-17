@@ -19,42 +19,45 @@ use verre_proto::{
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum FfiError {
-    #[error("Invalid URL: {message}")]
-    InvalidUrl { message: String },
-    #[error("Authentication required: {message}")]
-    Unauthorized { message: String },
-    #[error("Too many requests: {message}")]
-    RateLimited { message: String },
-    #[error("HTTP {status}: {message}")]
-    Http { status: u16, message: String },
-    #[error("Network error: {message}")]
-    Network { message: String },
+    #[error("Invalid URL: {detail}")]
+    InvalidUrl { detail: String },
+    #[error("Authentication required: {detail}")]
+    Unauthorized { detail: String },
+    #[error("Too many requests: {detail}")]
+    RateLimited { detail: String },
+    #[error("HTTP {status}: {detail}")]
+    Http { status: u16, detail: String },
+    #[error("Network error: {detail}")]
+    Network { detail: String },
     #[error("Request timed out")]
     Timeout,
     #[error("Connection lost")]
     Disconnected,
-    #[error("Delivery could not be confirmed: {message}")]
-    DeliveryUnknown { message: String },
-    #[error("Background work is still running: {message}")]
-    BackgroundWork { message: String },
-    #[error("{message}")]
-    Other { message: String },
+    #[error("Delivery could not be confirmed: {detail}")]
+    DeliveryUnknown { detail: String },
+    #[error("Background work is still running: {detail}")]
+    BackgroundWork { detail: String },
+    #[error("{detail}")]
+    Other { detail: String },
 }
 
 impl From<ClientError> for FfiError {
     fn from(err: ClientError) -> Self {
         match err {
-            ClientError::InvalidUrl(message) => Self::InvalidUrl { message },
-            ClientError::Unauthorized(message) => Self::Unauthorized { message },
-            ClientError::RateLimited(message) => Self::RateLimited { message },
-            ClientError::Http { status, message } => Self::Http { status, message },
-            ClientError::Network(message) => Self::Network { message },
+            ClientError::InvalidUrl(detail) => Self::InvalidUrl { detail },
+            ClientError::Unauthorized(detail) => Self::Unauthorized { detail },
+            ClientError::RateLimited(detail) => Self::RateLimited { detail },
+            ClientError::Http { status, message } => Self::Http {
+                status,
+                detail: message,
+            },
+            ClientError::Network(detail) => Self::Network { detail },
             ClientError::Timeout => Self::Timeout,
             ClientError::Disconnected => Self::Disconnected,
-            ClientError::DeliveryUnknown(message) => Self::DeliveryUnknown { message },
-            ClientError::BackgroundWork(message) => Self::BackgroundWork { message },
-            ClientError::Protocol(message) => Self::Other { message },
-            ClientError::Rpc { message, .. } => Self::Other { message },
+            ClientError::DeliveryUnknown(detail) => Self::DeliveryUnknown { detail },
+            ClientError::BackgroundWork(detail) => Self::BackgroundWork { detail },
+            ClientError::Protocol(detail) => Self::Other { detail },
+            ClientError::Rpc { message, .. } => Self::Other { detail: message },
         }
     }
 }

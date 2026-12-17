@@ -4,6 +4,13 @@ Lightweight, high-performance native Android client for Verre built with **Rust 
 
 It is strictly a **Remote Thin Client**: no local agent runtimes, no bundled Node/WebView, and no Tailscale browser required. Connect directly to your remote Verre host over LAN HTTP, WireGuard/Tailscale IP, HTTPS reverse proxy, or Tailscale Serve.
 
+## Download
+
+Prebuilt APKs are published automatically via GitHub Actions on the [Releases](https://github.com/ccoz/verre-android/releases) page:
+
+- `verre-android-<tag>-release.apk` (recommended: R8-minified + Rust release LTO)
+- `verre-android-<tag>-debug.apk`
+
 ## Architecture
 
 - **`crates/verre-proto`**: Shared wire contract (`PROTOCOL_VERSION = 1`).

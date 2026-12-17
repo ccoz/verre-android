@@ -83,9 +83,7 @@ fun PairingScreen(
     fun applyLink(raw: String) {
         runCatching { parsePairingLink(raw) }.onSuccess { parsed ->
             serverInput = parsed.origin
-            if (!parsed.code.isNullOrBlank()) {
-                codeInput = parsed.code
-            }
+            parsed.code?.takeIf { it.isNotBlank() }?.let { codeInput = it }
             proposedSession = null
             localError = null
         }.onFailure {

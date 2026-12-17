@@ -109,7 +109,7 @@ impl VerreMobileClient {
                 .enable_all()
                 .build()
                 .map_err(|err| FfiError::Other {
-                    message: format!("failed to start runtime: {err}"),
+                    detail: format!("failed to start runtime: {err}"),
                 })?,
         );
         let _guard = runtime.enter();
@@ -317,7 +317,7 @@ impl VerreMobileClient {
             .timeline_snapshot(&thread_id)
             .map(Into::into)
             .ok_or_else(|| FfiError::Other {
-                message: "timeline missing after open".into(),
+                detail: "timeline missing after open".into(),
             })
     }
 
@@ -852,7 +852,7 @@ impl VerreMobileClient {
 
 fn join_err(err: tokio::task::JoinError) -> FfiError {
     FfiError::Other {
-        message: format!("task failed: {err}"),
+        detail: format!("task failed: {err}"),
     }
 }
 
