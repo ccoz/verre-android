@@ -4,3 +4,7 @@
 -keep class dev.verre.mobile.ffi.** { *; }
 -dontwarn java.awt.**
 -dontwarn javax.swing.**
+
+# Compile-only annotations referenced by Tink (androidx.security:security-crypto)
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn javax.annotation.**
