@@ -1,6 +1,7 @@
 package dev.verre.mobile.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -13,13 +14,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -27,24 +32,16 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,7 +51,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.verre.mobile.data.SessionUiState
@@ -67,11 +66,20 @@ import dev.verre.mobile.ffi.FfiProject
 import dev.verre.mobile.ffi.FfiSearchHit
 import dev.verre.mobile.ffi.FfiThreadStatus
 import dev.verre.mobile.ffi.FfiThreadSummary
-import dev.verre.mobile.ui.theme.VerreAccent
+import dev.verre.mobile.ui.components.VerreButton
+import dev.verre.mobile.ui.components.VerreButtonStyle
+import dev.verre.mobile.ui.components.VerreCard
+import dev.verre.mobile.ui.components.VerreCircleIconButton
+import dev.verre.mobile.ui.components.VerreHairlineDivider
+import dev.verre.mobile.ui.components.VerreInputField
+import dev.verre.mobile.ui.components.VerrePill
+import dev.verre.mobile.ui.components.VerreTopBar
+import dev.verre.mobile.ui.theme.VerrePalette
+import dev.verre.mobile.ui.theme.VerreType
+import dev.verre.mobile.ui.theme.tabular
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ThreadsScreen(
     uiState: SessionUiState,
@@ -79,7 +87,13 @@ fun ThreadsScreen(
     onOpenThread: (String) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
+    val c = VerrePalette.colors
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+    val scrolled by remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 8 }
+    }
+
     var selectedProjectPath by remember { mutableStateOf<String?>(null) }
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -115,23 +129,50 @@ fun ThreadsScreen(
                 (selectedProjectPath == null || thread.cwd == selectedProjectPath)
         }
     }
+    val attentionThreads = remember(filteredThreads) {
+        filteredThreads.filter {
+            it.status == FfiThreadStatus.AWAITING_INPUT || it.unseenFailureId != null
+        }
+    }
 
     Scaffold(
+        containerColor = c.desk,
         topBar = {
-            TopAppBar(
+            VerreTopBar(
+                backgroundColor = c.desk,
+                showDivider = scrolled,
                 title = {
                     if (searchOpen) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = { Text("Search threads…") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(c.card)
+                                .border(0.5.dp, c.line, RoundedCornerShape(999.dp))
+                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                        ) {
+                            if (searchQuery.isEmpty()) {
+                                Text(
+                                    text = "Search conversations…",
+                                    style = VerreType.body,
+                                    color = c.faint,
+                                )
+                            }
+                            BasicTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                singleLine = true,
+                                textStyle = VerreType.body.copy(color = c.ink),
+                                cursorBrush = SolidColor(c.ink),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     } else {
-                        Column {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = uiState.appInfo?.hostname ?: uiState.activeHost?.label ?: "Verre",
+                                style = VerreType.navTitle,
+                                color = c.ink,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -141,30 +182,52 @@ fun ThreadsScreen(
                 },
                 actions = {
                     if (searchOpen) {
-                        IconButton(onClick = {
-                            searchOpen = false
-                            searchQuery = ""
-                        }) {
-                            Icon(Icons.Default.Close, contentDescription = "Close search")
-                        }
+                        VerreCircleIconButton(
+                            icon = Icons.Default.Close,
+                            contentDescription = "Close search",
+                            onClick = {
+                                searchOpen = false
+                                searchQuery = ""
+                            },
+                        )
                     } else {
-                        IconButton(onClick = { searchOpen = true }) {
-                            Icon(Icons.Default.Search, contentDescription = "Search")
-                        }
-                        IconButton(onClick = { scope.launch { sessionManager.refreshAll() } }) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Refresh")
-                        }
-                        IconButton(onClick = onOpenSettings) {
-                            Icon(Icons.Default.Settings, contentDescription = "Settings")
-                        }
+                        VerreCircleIconButton(
+                            icon = Icons.Default.Search,
+                            contentDescription = "Search",
+                            onClick = { searchOpen = true },
+                        )
+                        VerreCircleIconButton(
+                            icon = Icons.Default.Refresh,
+                            contentDescription = "Refresh",
+                            onClick = { scope.launch { sessionManager.refreshAll() } },
+                        )
+                        VerreCircleIconButton(
+                            icon = Icons.Default.Settings,
+                            contentDescription = "Settings",
+                            onClick = onOpenSettings,
+                        )
                     }
                 },
             )
         },
         floatingActionButton = {
-            if (uiState.connectionState is FfiConnectionState.Connected) {
-                FloatingActionButton(onClick = { showNewThreadSheet = true }) {
-                    Icon(Icons.Default.Add, contentDescription = "New thread")
+            if (uiState.connectionState is FfiConnectionState.Connected && !searchOpen) {
+                Box(
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .size(54.dp)
+                        .shadow(6.dp, CircleShape)
+                        .clip(CircleShape)
+                        .background(c.inkFill)
+                        .clickable { showNewThreadSheet = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "New conversation",
+                        tint = c.onFill,
+                        modifier = Modifier.size(24.dp),
+                    )
                 }
             }
         },
@@ -175,31 +238,38 @@ fun ThreadsScreen(
                 .padding(padding),
         ) {
             uiState.appInfo?.indexError?.let { idxErr ->
-                Surface(
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier.fillMaxWidth(),
+                VerreCard(
+                    backgroundColor = c.attentionTint,
+                    borderColor = c.attentionBorder,
+                    cornerRadius = 12.dp,
+                    padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
                 ) {
                     Text(
-                        text = "Host search index running in memory: $idxErr",
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        text = "Host index in memory: $idxErr",
+                        style = VerreType.caption,
+                        color = c.attention,
                     )
                 }
             }
 
             uiState.bannerError?.let { err ->
-                Surface(
-                    color = MaterialTheme.colorScheme.errorContainer,
+                VerreCard(
+                    backgroundColor = c.dangerTint,
+                    borderColor = c.dangerBorder,
+                    cornerRadius = 12.dp,
+                    padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp)
                         .clickable { sessionManager.clearBannerError() },
                 ) {
                     Text(
-                        text = "$err (tap to dismiss)",
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        text = "$err · Tap to dismiss",
+                        style = VerreType.facts,
+                        color = c.danger,
                     )
                 }
             }
@@ -209,21 +279,22 @@ fun ThreadsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
-                    FilterChip(
+                    VerrePill(
+                        label = "All",
                         selected = selectedProjectPath == null,
                         onClick = { selectedProjectPath = null },
-                        label = { Text("All") },
                     )
                     visibleProjects.forEach { project ->
-                        FilterChip(
+                        VerrePill(
+                            label = project.name,
                             selected = selectedProjectPath == project.path,
                             onClick = {
-                                selectedProjectPath = if (selectedProjectPath == project.path) null else project.path
+                                selectedProjectPath =
+                                    if (selectedProjectPath == project.path) null else project.path
                             },
-                            label = { Text(project.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         )
                     }
                 }
@@ -231,23 +302,40 @@ fun ThreadsScreen(
 
             if (searchOpen) {
                 if (searching) {
-                    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                    Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            strokeWidth = 2.dp,
+                            color = c.ink,
+                        )
+                    }
+                } else if (searchQuery.isNotBlank() && searchHits.isEmpty()) {
+                    Box(Modifier.fillMaxWidth().padding(36.dp), contentAlignment = Alignment.Center) {
+                        Text("No matching conversations", style = VerreType.facts, color = c.faint)
                     }
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 24.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     ) {
-                        items(searchHits, key = { it.thread.id }) { hit ->
-                            ThreadRow(
-                                thread = hit.thread,
-                                snippetOverride = hit.snippet
-                                    .replace("<mark>", "")
-                                    .replace("</mark>", ""),
-                                onClick = { onOpenThread(hit.thread.id) },
-                            )
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        if (searchHits.isNotEmpty()) {
+                            item(key = "search_card") {
+                                VerreCard(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    padding = PaddingValues(0.dp),
+                                ) {
+                                    searchHits.forEachIndexed { idx, hit ->
+                                        if (idx > 0) VerreHairlineDivider(modifier = Modifier.padding(start = 34.dp))
+                                        ThreadRow(
+                                            thread = hit.thread,
+                                            snippetOverride = hit.snippet
+                                                .replace("<mark>", "")
+                                                .replace("</mark>", ""),
+                                            onClick = { onOpenThread(hit.thread.id) },
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -260,24 +348,118 @@ fun ThreadsScreen(
                         text = if (uiState.connectionState is FfiConnectionState.Connecting) {
                             "Loading conversations…"
                         } else {
-                            "No conversations yet. Tap + to start one."
+                            "No conversations yet"
                         },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = VerreType.facts,
+                        color = c.faint,
                     )
                 }
             } else {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 88.dp),
+                    contentPadding = PaddingValues(
+                        start = 14.dp,
+                        end = 14.dp,
+                        top = 4.dp,
+                        bottom = 96.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(filteredThreads, key = { it.id }) { thread ->
-                        ThreadRow(
-                            thread = thread,
-                            snippetOverride = null,
-                            onClick = { onOpenThread(thread.id) },
+                    // Dedicated quiet highlight card when any thread awaits approval or failed
+                    if (attentionThreads.isNotEmpty()) {
+                        item(key = "needs_you") {
+                            VerreCard(
+                                backgroundColor = c.attentionTint,
+                                borderColor = c.attentionBorder,
+                                padding = PaddingValues(0.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(c.attentionDot),
+                                    )
+                                    Text(
+                                        text = "Needs attention (${attentionThreads.size})",
+                                        style = VerreType.section,
+                                        color = c.attention,
+                                    )
+                                }
+                                attentionThreads.forEach { item ->
+                                    VerreHairlineDivider()
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { onOpenThread(item.id) }
+                                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = item.title.ifBlank { "Untitled conversation" },
+                                                style = VerreType.rowTitle,
+                                                color = c.ink,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = if (item.status == FfiThreadStatus.AWAITING_INPUT) {
+                                                    "Waiting for approval or reply"
+                                                } else {
+                                                    "Run failed · tap to inspect"
+                                                },
+                                                style = VerreType.caption,
+                                                color = c.attention,
+                                            )
+                                        }
+                                        Text(
+                                            text = item.agentId,
+                                            style = VerreType.monoSmall,
+                                            color = c.ink3,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Main grouped thread cards
+                    itemsIndexed(
+                        items = filteredThreads,
+                        key = { _, item -> item.id },
+                    ) { idx, thread ->
+                        val isFirst = idx == 0
+                        val isLast = idx == filteredThreads.lastIndex
+                        val shape = RoundedCornerShape(
+                            topStart = if (isFirst) 18.dp else 0.dp,
+                            topEnd = if (isFirst) 18.dp else 0.dp,
+                            bottomStart = if (isLast) 18.dp else 0.dp,
+                            bottomEnd = if (isLast) 18.dp else 0.dp,
                         )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(shape)
+                                .background(c.card),
+                        ) {
+                            ThreadRow(
+                                thread = thread,
+                                snippetOverride = null,
+                                onClick = { onOpenThread(thread.id) },
+                            )
+                            if (!isLast) {
+                                VerreHairlineDivider(modifier = Modifier.padding(start = 34.dp))
+                            }
+                        }
                     }
                 }
             }
@@ -301,25 +483,26 @@ fun ThreadsScreen(
 
 @Composable
 private fun ConnectionSubtitle(state: FfiConnectionState) {
+    val c = VerrePalette.colors
     val (label, dotColor) = when (state) {
-        is FfiConnectionState.Connected -> "Connected" to VerreAccent.Success
-        FfiConnectionState.Connecting -> "Connecting…" to VerreAccent.AwaitingInput
-        is FfiConnectionState.Reconnecting -> "Reconnecting (#${state.attempt})…" to VerreAccent.AwaitingInput
-        is FfiConnectionState.Unauthorized -> "Unauthorized" to MaterialTheme.colorScheme.error
-        FfiConnectionState.Disconnected -> "Offline" to MaterialTheme.colorScheme.onSurfaceVariant
+        is FfiConnectionState.Connected -> "Connected" to c.online
+        FfiConnectionState.Connecting -> "Connecting…" to c.attentionDot
+        is FfiConnectionState.Reconnecting -> "Reconnecting (#${state.attempt})…" to c.attentionDot
+        is FfiConnectionState.Unauthorized -> "Unauthorized" to c.danger
+        FfiConnectionState.Disconnected -> "Offline" to c.faint
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier
-                .size(7.dp)
+                .size(6.5.dp)
                 .clip(CircleShape)
                 .background(dotColor),
         )
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(5.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = VerreType.caption,
+            color = c.ink3,
         )
     }
 }
@@ -330,42 +513,44 @@ private fun ThreadRow(
     snippetOverride: String?,
     onClick: () -> Unit,
 ) {
-    val statusColor = when (thread.status) {
-        FfiThreadStatus.RUNNING -> VerreAccent.Running
-        FfiThreadStatus.AWAITING_INPUT -> VerreAccent.AwaitingInput
-        FfiThreadStatus.ERROR -> MaterialTheme.colorScheme.error
-        FfiThreadStatus.IDLE -> if (thread.live) VerreAccent.Success else Color.Transparent
+    val c = VerrePalette.colors
+    val dotColor = when (thread.status) {
+        FfiThreadStatus.RUNNING -> c.control
+        FfiThreadStatus.AWAITING_INPUT -> c.attentionDot
+        FfiThreadStatus.ERROR -> c.danger
+        FfiThreadStatus.IDLE -> if (thread.live) c.online else Color.Transparent
     }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Box(
             modifier = Modifier
                 .padding(top = 6.dp)
-                .size(8.dp)
+                .size(7.5.dp)
                 .clip(CircleShape)
-                .background(statusColor),
+                .background(dotColor),
         )
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(11.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (thread.pinned) {
                     Icon(
-                        Icons.Default.PushPin,
+                        imageVector = Icons.Default.PushPin,
                         contentDescription = "Pinned",
-                        modifier = Modifier.size(13.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = c.faint,
+                        modifier = Modifier.size(12.dp),
                     )
                     Spacer(Modifier.width(4.dp))
                 }
                 Text(
                     text = thread.title.ifBlank { "Untitled conversation" },
-                    style = MaterialTheme.typography.titleSmall,
+                    style = VerreType.rowTitle,
+                    color = c.ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -373,43 +558,59 @@ private fun ThreadRow(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = formatRelativeTime(thread.updatedAt),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = VerreType.caption.tabular,
+                    color = c.faint,
                 )
             }
+
             val secondary = snippetOverride ?: thread.preview
             if (!secondary.isNullOrBlank()) {
                 Text(
                     text = secondary,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = VerreType.facts,
+                    color = c.ink2,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = 1.dp),
             ) {
-                Text(
-                    text = thread.agentId,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(c.subtle)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = thread.agentId,
+                        style = VerreType.monoSmall,
+                        color = c.ink2,
+                    )
+                }
                 thread.cwd?.substringAfterLast('/')?.substringAfterLast('\\')?.let { folder ->
                     Text(
-                        text = "· $folder",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = folder,
+                        style = VerreType.caption,
+                        color = c.faint,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (thread.status == FfiThreadStatus.AWAITING_INPUT) {
+                if (thread.status == FfiThreadStatus.RUNNING) {
+                    Text(
+                        text = "· Running",
+                        style = VerreType.caption,
+                        color = c.control,
+                    )
+                } else if (thread.status == FfiThreadStatus.AWAITING_INPUT) {
                     Text(
                         text = "· Needs input",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = VerreAccent.AwaitingInput,
+                        style = VerreType.caption,
+                        color = c.attention,
                     )
                 }
             }
@@ -427,6 +628,7 @@ private fun NewThreadSheet(
     onDismiss: () -> Unit,
     onStarted: (String) -> Unit,
 ) {
+    val c = VerrePalette.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
 
@@ -451,59 +653,62 @@ private fun NewThreadSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        containerColor = c.card,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("New Conversation", style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = "New Conversation",
+                style = VerreType.navTitle,
+                color = c.ink,
+            )
 
-            // Agent slot (fixed first slot per Verre DESIGN.md)
             if (agents.isNotEmpty()) {
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
                     agents.forEach { agent ->
-                        FilterChip(
+                        VerrePill(
+                            label = agent.name,
                             selected = selectedAgentId == agent.id,
                             onClick = { selectedAgentId = agent.id },
-                            label = { Text(agent.name) },
                         )
                     }
                 }
             }
 
-            // Project / Quick chat picker
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                FilterChip(
+                VerrePill(
+                    label = "Quick chat",
                     selected = selectedCwd.isEmpty(),
                     onClick = { selectedCwd = "" },
-                    label = { Text("Quick chat") },
                 )
                 projects.forEach { proj ->
-                    FilterChip(
+                    VerrePill(
+                        label = proj.name,
                         selected = selectedCwd == proj.path,
                         onClick = { selectedCwd = proj.path },
-                        label = { Text(proj.name) },
                     )
                 }
             }
 
-            // Capability-driven options in fixed order: model -> thinking -> mode -> other
             options.forEach { opt ->
                 if (opt.choices.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(
                             text = opt.name,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = VerreType.caption,
+                            color = c.faint,
                         )
                         Row(
                             modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -511,10 +716,10 @@ private fun NewThreadSheet(
                         ) {
                             val current = selectedOptionValues[opt.id] ?: opt.currentValue
                             opt.choices.forEach { choice ->
-                                FilterChip(
+                                VerrePill(
+                                    label = choice.name,
                                     selected = current == choice.value,
                                     onClick = { selectedOptionValues[opt.id] = choice.value },
-                                    label = { Text(choice.name) },
                                 )
                             }
                         }
@@ -522,17 +727,20 @@ private fun NewThreadSheet(
                 }
             }
 
-            OutlinedTextField(
+            VerreInputField(
                 value = promptText,
                 onValueChange = { promptText = it },
-                placeholder = { Text("Message the agent…") },
+                placeholder = "What would you like to work on?",
+                singleLine = false,
                 minLines = 3,
                 maxLines = 6,
-                modifier = Modifier.fillMaxWidth(),
             )
 
-            Button(
+            VerreButton(
+                text = "Start Conversation",
+                style = VerreButtonStyle.InkFill,
                 enabled = !starting && selectedAgentId.isNotBlank() && promptText.isNotBlank(),
+                loading = starting,
                 onClick = {
                     scope.launch {
                         starting = true
@@ -551,18 +759,8 @@ private fun NewThreadSheet(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 16.dp),
-            ) {
-                if (starting) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                }
-                Text("Start")
-            }
+                    .padding(bottom = 14.dp),
+            )
         }
     }
 }

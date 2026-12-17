@@ -2,42 +2,35 @@ package dev.verre.mobile.ui.screens
 
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,18 +41,30 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import dev.verre.mobile.data.SavedHost
 import dev.verre.mobile.data.VerreSessionManager
 import dev.verre.mobile.ffi.generateProposedSession
 import dev.verre.mobile.ffi.parsePairingLink
+import dev.verre.mobile.ui.components.VerreButton
+import dev.verre.mobile.ui.components.VerreButtonStyle
+import dev.verre.mobile.ui.components.VerreCard
+import dev.verre.mobile.ui.components.VerreCircleIconButton
+import dev.verre.mobile.ui.components.VerreHairlineDivider
+import dev.verre.mobile.ui.components.VerreInputField
+import dev.verre.mobile.ui.components.VerreTopBar
+import dev.verre.mobile.ui.theme.VerrePalette
+import dev.verre.mobile.ui.theme.VerreType
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PairingScreen(
     sessionManager: VerreSessionManager,
@@ -70,11 +75,11 @@ fun PairingScreen(
     onPaired: () -> Unit,
     onBack: () -> Unit,
 ) {
+    val c = VerrePalette.colors
     val scope = rememberCoroutineScope()
     var serverInput by rememberSaveable { mutableStateOf("") }
     var codeInput by rememberSaveable { mutableStateOf("") }
     var deviceName by rememberSaveable { mutableStateOf(Build.MODEL ?: "Android") }
-    // Keep proposedSession across retries for idempotent timeout recovery.
     var proposedSession by rememberSaveable { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
@@ -103,220 +108,297 @@ fun PairingScreen(
     }
 
     Scaffold(
+        containerColor = c.desk,
         topBar = {
-            TopAppBar(
-                title = { Text("Connect to Verre") },
-                navigationIcon = {
-                    if (canNavigateBack) {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                        }
-                    }
-                },
-            )
+            if (canNavigateBack) {
+                VerreTopBar(
+                    backgroundColor = c.desk,
+                    leading = {
+                        VerreCircleIconButton(
+                            icon = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            onClick = onBack,
+                        )
+                    },
+                    title = {
+                        Text(
+                            text = "Add Host",
+                            style = VerreType.navTitle,
+                            color = c.ink,
+                        )
+                    },
+                )
+            }
         },
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .navigationBarsPadding()
                 .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text(
-                text = "Pair directly with your remote Verre host over LAN, WireGuard, or HTTPS — no browser needed.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            val shownError = localError ?: bannerError
-            if (!shownError.isNullOrBlank()) {
-                Surface(
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.fillMaxWidth(),
+            if (!canNavigateBack) {
+                Spacer(Modifier.height(16.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(c.inkFill),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "V",
+                            color = c.onFill,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Spacer(Modifier.height(2.dp))
                     Text(
-                        text = shownError,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(12.dp),
+                        text = "Connect to Verre",
+                        style = VerreType.pageTitle,
+                        color = c.ink,
+                    )
+                    Text(
+                        text = "Pair directly with your computer over LAN, WireGuard, or HTTPS.",
+                        style = VerreType.facts,
+                        color = c.ink2,
                     )
                 }
             }
 
-            OutlinedButton(
-                onClick = {
-                    val opts = ScanOptions().apply {
-                        setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                        setPrompt("Scan the pairing QR code in Verre Settings -> Remote access")
-                        setBeepEnabled(false)
-                        setOrientationLocked(false)
-                    }
-                    qrLauncher.launch(opts)
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Scan Pairing QR Code")
-            }
-
-            OutlinedTextField(
-                value = serverInput,
-                onValueChange = {
-                    serverInput = it
-                    healthStatus = null
-                    proposedSession = null
-                },
-                label = { Text("Server address or pairing link") },
-                placeholder = { Text("192.168.1.50:47600 or https://verre.example.net") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Uri,
-                    imeAction = ImeAction.Next,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            OutlinedTextField(
-                value = codeInput,
-                onValueChange = {
-                    codeInput = it
-                    proposedSession = null
-                },
-                label = { Text("One-time pairing code") },
-                placeholder = { Text("Leave blank if pasted full #pair= link") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            OutlinedTextField(
-                value = deviceName,
-                onValueChange = { deviceName = it },
-                label = { Text("Device name") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            if (healthStatus != null) {
-                Text(
-                    text = healthStatus!!,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                OutlinedButton(
-                    enabled = !busy && serverInput.isNotBlank(),
-                    onClick = {
-                        scope.launch {
-                            busy = true
-                            localError = null
-                            healthStatus = null
-                            sessionManager.checkHealth(serverInput)
-                                .onSuccess { version -> healthStatus = "Reachable (Verre v$version)" }
-                                .onFailure { err -> localError = err.message ?: "Host unreachable" }
-                            busy = false
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
+            val shownError = localError ?: bannerError
+            if (!shownError.isNullOrBlank()) {
+                VerreCard(
+                    backgroundColor = c.dangerTint,
+                    borderColor = c.dangerBorder,
+                    cornerRadius = 14.dp,
+                    padding = PaddingValues(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Test")
+                    Text(
+                        text = shownError,
+                        style = VerreType.facts,
+                        color = c.danger,
+                    )
+                }
+            }
+
+            VerreCard(
+                modifier = Modifier.fillMaxWidth(),
+                padding = PaddingValues(16.dp),
+            ) {
+                VerreButton(
+                    text = "Scan Pairing QR Code",
+                    icon = Icons.Default.QrCodeScanner,
+                    style = VerreButtonStyle.InkFill,
+                    enabled = !busy,
+                    onClick = {
+                        val opts = ScanOptions().apply {
+                            setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                            setPrompt("Scan pairing QR in Verre Settings -> Remote access")
+                            setBeepEnabled(false)
+                            setOrientationLocked(false)
+                        }
+                        qrLauncher.launch(opts)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    VerreHairlineDivider(modifier = Modifier.weight(1f))
+                    Text(
+                        text = "or enter address",
+                        style = VerreType.caption,
+                        color = c.faint,
+                    )
+                    VerreHairlineDivider(modifier = Modifier.weight(1f))
                 }
 
-                Button(
-                    enabled = !busy && serverInput.isNotBlank(),
-                    onClick = {
-                        scope.launch {
-                            busy = true
-                            localError = null
-                            sessionManager.clearBannerError()
-                            val proposal = proposedSession ?: runCatching {
-                                generateProposedSession()
-                            }.getOrNull().also { proposedSession = it }
-                            sessionManager.pairAndConnect(
-                                rawUrl = serverInput,
-                                code = codeInput,
-                                deviceName = deviceName,
-                                proposedSession = proposal,
-                            ).onSuccess {
-                                proposedSession = null
-                                onPaired()
-                            }.onFailure { err ->
-                                localError = err.message ?: "Pairing failed"
-                            }
-                            busy = false
-                        }
-                    },
-                    modifier = Modifier.weight(2f),
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    VerreInputField(
+                        value = serverInput,
+                        onValueChange = {
+                            serverInput = it
+                            healthStatus = null
+                            proposedSession = null
+                        },
+                        label = "Server address or pairing link",
+                        placeholder = "192.168.1.50:47600 or https://verre.example.net",
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Uri,
+                            imeAction = ImeAction.Next,
+                        ),
+                    )
+
+                    VerreInputField(
+                        value = codeInput,
+                        onValueChange = {
+                            codeInput = it
+                            proposedSession = null
+                        },
+                        label = "One-time pairing code",
+                        placeholder = "Auto-filled from #pair= link or QR",
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    )
+
+                    VerreInputField(
+                        value = deviceName,
+                        onValueChange = { deviceName = it },
+                        label = "Device name",
+                        placeholder = "Android",
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    )
+                }
+
+                if (healthStatus != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = healthStatus!!,
+                        style = VerreType.caption,
+                        color = c.online,
+                    )
+                }
+
+                Spacer(Modifier.height(14.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    if (busy) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Text("Pair & Connect")
+                    VerreButton(
+                        text = "Test",
+                        style = VerreButtonStyle.Subtle,
+                        enabled = !busy && serverInput.isNotBlank(),
+                        onClick = {
+                            scope.launch {
+                                busy = true
+                                localError = null
+                                healthStatus = null
+                                sessionManager.checkHealth(serverInput)
+                                    .onSuccess { version -> healthStatus = "Reachable · Verre v$version" }
+                                    .onFailure { err -> localError = err.message ?: "Host unreachable" }
+                                busy = false
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+
+                    VerreButton(
+                        text = "Pair & Connect",
+                        style = VerreButtonStyle.InkFill,
+                        enabled = !busy && serverInput.isNotBlank(),
+                        loading = busy,
+                        onClick = {
+                            scope.launch {
+                                busy = true
+                                localError = null
+                                sessionManager.clearBannerError()
+                                val proposal = proposedSession ?: runCatching {
+                                    generateProposedSession()
+                                }.getOrNull().also { proposedSession = it }
+                                sessionManager.pairAndConnect(
+                                    rawUrl = serverInput,
+                                    code = codeInput,
+                                    deviceName = deviceName,
+                                    proposedSession = proposal,
+                                ).onSuccess {
+                                    proposedSession = null
+                                    onPaired()
+                                }.onFailure { err ->
+                                    localError = err.message ?: "Pairing failed"
+                                }
+                                busy = false
+                            }
+                        },
+                        modifier = Modifier.weight(2f),
+                    )
                 }
             }
 
             if (savedHosts.isNotEmpty()) {
-                Spacer(Modifier.height(6.dp))
-                HorizontalDivider()
+                Spacer(Modifier.height(4.dp))
                 Text(
                     text = "Saved hosts",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = VerreType.section,
+                    color = c.ink2,
+                    modifier = Modifier.padding(horizontal = 4.dp),
                 )
-                savedHosts.forEach { host ->
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                sessionManager.connectToHost(host)
-                                onPaired()
-                            },
-                    ) {
+                VerreCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    padding = PaddingValues(0.dp),
+                ) {
+                    savedHosts.forEachIndexed { idx, host ->
+                        if (idx > 0) VerreHairlineDivider(modifier = Modifier.padding(start = 52.dp))
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clickable {
+                                    sessionManager.connectToHost(host)
+                                    onPaired()
+                                }
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                imageVector = if (host.isHttps) Icons.Default.Lock else Icons.Default.Public,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(host.label, style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    host.origin,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(c.subtle),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = if (host.isHttps) Icons.Default.Lock else Icons.Default.Public,
+                                    contentDescription = null,
+                                    tint = c.ink2,
+                                    modifier = Modifier.size(15.dp),
                                 )
                             }
-                            IconButton(onClick = { sessionManager.disconnectAndForget(host.origin) }) {
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = host.label,
+                                    style = VerreType.rowTitle,
+                                    color = c.ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = host.origin,
+                                    style = VerreType.monoSmall,
+                                    color = c.faint,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { sessionManager.disconnectAndForget(host.origin) },
+                                contentAlignment = Alignment.Center,
+                            ) {
                                 Icon(
-                                    Icons.Default.Delete,
+                                    imageVector = Icons.Default.Close,
                                     contentDescription = "Forget host",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    tint = c.faint,
+                                    modifier = Modifier.size(16.dp),
                                 )
                             }
                         }

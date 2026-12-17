@@ -4,37 +4,29 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,13 +35,24 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.verre.mobile.data.SessionUiState
 import dev.verre.mobile.data.VerreSessionManager
 import dev.verre.mobile.ffi.FfiConnectionState
+import dev.verre.mobile.ui.components.VerreButton
+import dev.verre.mobile.ui.components.VerreButtonStyle
+import dev.verre.mobile.ui.components.VerreCard
+import dev.verre.mobile.ui.components.VerreCircleIconButton
+import dev.verre.mobile.ui.components.VerreHairlineDivider
+import dev.verre.mobile.ui.components.VerreSwitch
+import dev.verre.mobile.ui.components.VerreTopBar
+import dev.verre.mobile.ui.theme.VerrePalette
+import dev.verre.mobile.ui.theme.VerreType
+import dev.verre.mobile.ui.theme.tabular
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     uiState: SessionUiState,
@@ -57,6 +60,7 @@ fun SettingsScreen(
     onSwitchHost: () -> Unit,
     onBack: () -> Unit,
 ) {
+    val c = VerrePalette.colors
     val scope = rememberCoroutineScope()
     var confirmRevoke by remember { mutableStateOf(false) }
 
@@ -69,13 +73,23 @@ fun SettingsScreen(
     }
 
     Scaffold(
+        containerColor = c.desk,
         topBar = {
-            TopAppBar(
-                title = { Text("Remote Settings") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
+            VerreTopBar(
+                backgroundColor = c.desk,
+                leading = {
+                    VerreCircleIconButton(
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        onClick = onBack,
+                    )
+                },
+                title = {
+                    Text(
+                        text = "Settings",
+                        style = VerreType.navTitle,
+                        color = c.ink,
+                    )
                 },
             )
         },
@@ -84,12 +98,13 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            // Host connection card
-            SettingsSection(title = "Host") {
+            // Host section
+            SettingsGroup(title = "Host") {
                 val host = uiState.activeHost
                 val info = uiState.appInfo
                 val connLabel = when (val cs = uiState.connectionState) {
@@ -99,53 +114,73 @@ fun SettingsScreen(
                     is FfiConnectionState.Unauthorized -> "Unauthorized"
                     FfiConnectionState.Disconnected -> "Disconnected"
                 }
-                SettingRow("Server", info?.hostname ?: host?.label ?: "—")
-                SettingRow("Origin", host?.origin ?: "—")
-                SettingRow("Status", connLabel)
+                SettingKvRow("Server", info?.hostname ?: host?.label ?: "—")
+                VerreHairlineDivider()
+                SettingKvRow("Origin", host?.origin ?: "—", mono = true)
+                VerreHairlineDivider()
+                SettingKvRow("Status", connLabel)
                 if (info != null) {
-                    SettingRow("Core", "v${info.version} (${info.platform})")
-                    SettingRow("Access", if (info.manageHost) "HTTPS Host Manager" else "Paired Remote")
+                    VerreHairlineDivider()
+                    SettingKvRow("Core", "v${info.version} · ${info.platform}")
+                    VerreHairlineDivider()
+                    SettingKvRow("Access", if (info.manageHost) "HTTPS Manager" else "Paired Remote")
                 }
-                if (uiState.voiceStatus != null) {
-                    val vs = uiState.voiceStatus
-                    SettingRow(
+                uiState.voiceStatus?.let { vs ->
+                    VerreHairlineDivider()
+                    SettingKvRow(
                         "Host Voice",
-                        if (vs.ready) "${vs.modelName} (${vs.mode})" else "Not installed on host",
+                        if (vs.ready) "${vs.modelName} (${vs.mode})" else "Not installed",
                     )
                 }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onSwitchHost, modifier = Modifier.weight(1f)) {
-                        Text("Switch Host")
-                    }
-                    OutlinedButton(
-                        onClick = { confirmRevoke = true },
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error,
-                        ),
+                VerreHairlineDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    VerreButton(
+                        text = "Switch Host",
+                        style = VerreButtonStyle.Subtle,
+                        compact = true,
+                        onClick = onSwitchHost,
                         modifier = Modifier.weight(1f),
-                    ) {
-                        Text("Revoke Device")
-                    }
+                    )
+                    VerreButton(
+                        text = "Revoke Device",
+                        style = VerreButtonStyle.Danger,
+                        compact = true,
+                        onClick = { confirmRevoke = true },
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
 
-            // Notifications section (Android native foreground monitor)
-            SettingsSection(title = "Notifications") {
+            // Notifications section
+            SettingsGroup(title = "Notifications") {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 13.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Background alert monitor", style = MaterialTheme.typography.titleSmall)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
                         Text(
-                            "Keep a lightweight WebSocket connection active to notify you of approval requests and completed turns without FCM or browser push.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = "Background alert monitor",
+                            style = VerreType.rowTitle,
+                            color = c.ink,
+                        )
+                        Text(
+                            text = "Keep WebSocket alive in background for approval and completion alerts without FCM.",
+                            style = VerreType.facts,
+                            color = c.ink2,
                         )
                     }
                     Spacer(Modifier.width(12.dp))
-                    Switch(
+                    VerreSwitch(
                         checked = uiState.backgroundMonitorEnabled,
                         onCheckedChange = { enabled ->
                             if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -158,61 +193,88 @@ fun SettingsScreen(
                 }
             }
 
-            // Agents & rate limits on host
-            SettingsSection(
+            // Agents section
+            SettingsGroup(
                 title = "Agents on Host",
                 trailing = {
-                    IconButton(
+                    VerreCircleIconButton(
+                        icon = Icons.Default.Refresh,
+                        contentDescription = "Refresh agents",
+                        size = 30.dp,
+                        iconSize = 15.dp,
                         onClick = { scope.launch { sessionManager.refreshAgents() } },
-                        modifier = Modifier.size(32.dp),
-                    ) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Refresh agents", modifier = Modifier.size(18.dp))
-                    }
+                    )
                 },
             ) {
                 val installed = uiState.agents.filter { it.installed }
                 if (installed.isEmpty()) {
                     Text(
-                        "No installed agents reported by host.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = "No installed agents reported by host.",
+                        style = VerreType.facts,
+                        color = c.faint,
+                        modifier = Modifier.padding(14.dp),
                     )
                 } else {
                     installed.forEachIndexed { idx, agent ->
-                        if (idx > 0) HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (idx > 0) VerreHairlineDivider()
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(agent.name, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = agent.name,
+                                    style = VerreType.rowTitle,
+                                    color = c.ink,
+                                )
                                 Text(
                                     text = buildString {
                                         append(agent.version ?: agent.kind)
-                                        if (agent.authState == "required") append(" · sign-in required on host")
+                                        if (agent.authState == "required") append(" · sign-in required")
                                     },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = VerreType.monoSmall,
+                                    color = if (agent.authState == "required") c.attention else c.faint,
                                 )
                             }
                             agent.rateLimits.forEach { limit ->
+                                val pct = (limit.usedPercent / 100.0).toFloat().coerceIn(0f, 1f)
+                                val barColor = when {
+                                    pct >= 0.9f -> c.danger
+                                    pct >= 0.7f -> c.attentionDot
+                                    else -> c.control
+                                }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     Text(
-                                        text = "${limit.label}: ${limit.usedPercent.toInt()}%",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.width(90.dp),
+                                        text = "${limit.label} · ${limit.usedPercent.toInt()}%",
+                                        style = VerreType.caption.tabular,
+                                        color = c.ink2,
+                                        modifier = Modifier.width(88.dp),
                                     )
-                                    LinearProgressIndicator(
-                                        progress = { (limit.usedPercent / 100.0).toFloat().coerceIn(0f, 1f) },
+                                    Box(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(4.dp),
-                                    )
+                                            .height(5.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(c.subtle),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(pct)
+                                                .height(5.dp)
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(barColor),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -225,8 +287,15 @@ fun SettingsScreen(
     if (confirmRevoke) {
         AlertDialog(
             onDismissRequest = { confirmRevoke = false },
-            title = { Text("Revoke this device?") },
-            text = { Text("This deletes the device session on the host and removes saved credentials from this phone. You will need a new pairing code to reconnect.") },
+            containerColor = c.card,
+            title = { Text("Revoke this device?", style = VerreType.navTitle, color = c.ink) },
+            text = {
+                Text(
+                    "Deletes this device session on the host and clears local credentials. You will need a new pairing code to reconnect.",
+                    style = VerreType.body,
+                    color = c.ink2,
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -237,12 +306,12 @@ fun SettingsScreen(
                         }
                     },
                 ) {
-                    Text("Revoke", color = MaterialTheme.colorScheme.error)
+                    Text("Revoke", color = c.danger)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { confirmRevoke = false }) {
-                    Text("Cancel")
+                    Text("Cancel", color = c.ink2)
                 }
             },
         )
@@ -250,55 +319,62 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsSection(
+private fun SettingsGroup(
     title: String,
     trailing: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
+    val c = VerrePalette.colors
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = VerreType.section,
+                color = c.ink2,
             )
             trailing?.invoke()
         }
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        VerreCard(
             modifier = Modifier.fillMaxWidth(),
+            padding = PaddingValues(0.dp),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                content()
-            }
+            content()
         }
     }
 }
 
 @Composable
-private fun SettingRow(label: String, value: String) {
+private fun SettingKvRow(
+    label: String,
+    value: String,
+    mono: Boolean = false,
+) {
+    val c = VerrePalette.colors
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = VerreType.body,
+            color = c.ink2,
         )
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(14.dp))
         Text(
             text = value,
-            style = MaterialTheme.typography.bodySmall,
+            style = if (mono) VerreType.monoSmall else VerreType.body,
+            color = c.ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
