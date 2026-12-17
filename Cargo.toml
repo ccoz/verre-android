@@ -1,0 +1,25 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/verre-proto",
+    "crates/verre-client",
+    "crates/verre-mobile-ffi",
+]
+
+[workspace.package]
+version = "0.7.4"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/ccoz/verre-android"
+rust-version = "1.88"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 4
+strip = true
+panic = "abort"
