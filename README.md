@@ -61,3 +61,29 @@ On your host machine:
 1. Open **Settings -> Remote access** (or run `verre serve --port 47600 --remote-url https://...`).
 2. Enable **Local or private network** (for LAN / WireGuard / Tailscale IP), **HTTPS reverse proxy**, or **Tailscale Serve**.
 3. Click **Pair a device**, then scan the QR code or enter the host address and one-time pairing code in the Verre Android app.
+
+## Release Signing & Versioning (v1.0.0+)
+
+Official GitHub Releases require a custom release keystore configured via GitHub Repository Secrets (never committed to git):
+
+1. Generate a keystore locally (keep the `.jks` file and passwords backed up safely):
+   ```sh
+   keytool -genkeypair -v \
+     -keystore verre-release.jks \
+     -storetype PKCS12 \
+     -keyalg RSA -keysize 2048 -validity 10000 \
+     -alias verre
+   ```
+2. Base64-encode the keystore:
+   ```sh
+   base64 -w 0 verre-release.jks   # Linux
+   base64 -i verre-release.jks     # macOS
+   ```
+3. Add 4 secrets under **Settings -> Secrets and variables -> Actions**:
+   - `ANDROID_KEYSTORE_BASE64`
+   - `ANDROID_KEYSTORE_PASSWORD`
+   - `ANDROID_KEY_ALIAS` (e.g. `verre`)
+   - `ANDROID_KEY_PASSWORD`
+4. Trigger a release starting from `v1.0.0`:
+   - Push a tag (`git tag v1.0.0 && git push origin v1.0.0`), **or**
+   - Run **Actions -> Android Build & Release -> Run workflow** with `bump = patch / minor / major` (automatically starts at `v1.0.0` and increments `v1.0.1`, `v1.0.2`, ...).

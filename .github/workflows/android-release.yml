@@ -6,8 +6,18 @@ on:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
+      bump:
+        description: "Auto-increment release version from latest v1.x.y tag (starts at v1.0.0)"
+        type: choice
+        required: false
+        default: "patch"
+        options:
+          - "patch"
+          - "minor"
+          - "major"
+          - "none"
       release_tag:
-        description: "Optional tag name to publish a GitHub Release (e.g. v0.7.4-android.1)"
+        description: "Optional explicit tag override (e.g. v1.0.0; takes precedence over bump)"
         required: false
         default: ""
 
@@ -42,6 +52,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -95,29 +107,75 @@ jobs:
             --language kotlin \
             --out-dir apps/android/app/src/main/java
 
-      - name: Prepare optional release keystore
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        run: |
-          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
-            KEYSTORE_PATH="${RUNNER_TEMP}/release.keystore"
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
-            echo "ANDROID_KEYSTORE_PATH=${KEYSTORE_PATH}" >> "$GITHUB_ENV"
-          fi
-
-      - name: Determine release version
+      - name: Determine release version (starting from v1.0.0)
         id: version
         run: |
+          PUBLISH="false"
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             TAG="${GITHUB_REF#refs/tags/}"
+            PUBLISH="true"
           elif [[ -n "${{ github.event.inputs.release_tag }}" ]]; then
             TAG="${{ github.event.inputs.release_tag }}"
+            PUBLISH="true"
+          elif [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" && "${{ github.event.inputs.bump }}" != "none" ]]; then
+            BUMP="${{ github.event.inputs.bump }}"
+            LATEST=$(git tag -l 'v[1-9]*.*.*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)
+            if [[ -z "$LATEST" ]]; then
+              TAG="v1.0.0"
+            else
+              VER="${LATEST#v}"
+              IFS='.' read -r MAJOR MINOR PATCH <<< "$VER"
+              case "$BUMP" in
+                major) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0 ;;
+                minor) MINOR=$((MINOR + 1)); PATCH=0 ;;
+                patch) PATCH=$((PATCH + 1)) ;;
+              esac
+              TAG="v${MAJOR}.${MINOR}.${PATCH}"
+            fi
+            PUBLISH="true"
           else
-            TAG="v0.7.4-dev.${GITHUB_RUN_NUMBER}"
+            TAG="v1.0.0-dev.${GITHUB_RUN_NUMBER}"
           fi
+
           VERSION_NAME="${TAG#v}"
+          if [[ "$VERSION_NAME" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
+            VERSION_CODE=$(( BASH_REMATCH[1] * 10000 + BASH_REMATCH[2] * 100 + BASH_REMATCH[3] ))
+          else
+            VERSION_CODE=$(( 10000 + GITHUB_RUN_NUMBER ))
+          fi
+
+          echo "Resolved tag=${TAG} versionName=${VERSION_NAME} versionCode=${VERSION_CODE} publish=${PUBLISH}"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "publish=${PUBLISH}" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare release signing keystore
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [[ -n "${ANDROID_KEYSTORE_BASE64:-}" ]]; then
+            if [[ -z "${ANDROID_KEYSTORE_PASSWORD:-}" || -z "${ANDROID_KEY_ALIAS:-}" || -z "${ANDROID_KEY_PASSWORD:-}" ]]; then
+              echo "::error::ANDROID_KEYSTORE_BASE64 is set, but ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD is missing."
+              exit 1
+            fi
+            KEYSTORE_PATH="${RUNNER_TEMP}/release.keystore"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_PATH"
+            echo "ANDROID_KEYSTORE_PATH=${KEYSTORE_PATH}" >> "$GITHUB_ENV"
+            echo "REQUIRE_RELEASE_SIGNING=true" >> "$GITHUB_ENV"
+            echo "has_release_key=true" >> "$GITHUB_OUTPUT"
+            echo "Custom release keystore loaded."
+          elif [[ "${{ steps.version.outputs.publish }}" == "true" ]]; then
+            echo "::error::Custom release keystore secrets are required to publish a Release. Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD in Repository Secrets."
+            exit 1
+          else
+            echo "has_release_key=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No custom release keystore secrets configured yet; building debug APK only on main branch CI."
+          fi
 
       - name: Build Android APKs
         working-directory: apps/android
@@ -126,15 +184,29 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          gradle assembleRelease assembleDebug \
-            -PverreVersionName="${{ steps.version.outputs.name }}" \
-            -PverreVersionCode="${{ github.run_number }}"
+          if [[ "${{ steps.signing.outputs.has_release_key }}" == "true" ]]; then
+            gradle assembleRelease assembleDebug \
+              -PverreVersionName="${{ steps.version.outputs.name }}" \
+              -PverreVersionCode="${{ steps.version.outputs.code }}"
+          else
+            gradle assembleDebug \
+              -PverreVersionName="${{ steps.version.outputs.name }}" \
+              -PverreVersionCode="${{ steps.version.outputs.code }}"
+          fi
+
+      - name: Verify release APK signature
+        if: steps.signing.outputs.has_release_key == 'true'
+        run: |
+          "${ANDROID_HOME}/build-tools/35.0.0/apksigner" verify --verbose \
+            apps/android/app/build/outputs/apk/release/app-release.apk
 
       - name: Stage APK outputs and checksums
         run: |
           mkdir -p dist
           TAG="${{ steps.version.outputs.tag }}"
-          cp apps/android/app/build/outputs/apk/release/app-release.apk "dist/verre-android-${TAG}-release.apk"
+          if [[ "${{ steps.signing.outputs.has_release_key }}" == "true" ]]; then
+            cp apps/android/app/build/outputs/apk/release/app-release.apk "dist/verre-android-${TAG}-release.apk"
+          fi
           cp apps/android/app/build/outputs/apk/debug/app-debug.apk "dist/verre-android-${TAG}-debug.apk"
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
           ls -lh dist/
@@ -146,7 +218,7 @@ jobs:
           path: dist/*
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.release_tag != ''
+        if: steps.version.outputs.publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}

@@ -5,9 +5,33 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-val releaseVersionName = (findProperty("verreVersionName") as String?)?.ifBlank { null } ?: "0.7.4"
-val releaseVersionCode = (findProperty("verreVersionCode") as String?)?.toIntOrNull() ?: 1
+val releaseVersionName = (findProperty("verreVersionName") as String?)?.ifBlank { null } ?: "1.0.0"
+val releaseVersionCode = (findProperty("verreVersionCode") as String?)?.toIntOrNull() ?: 10000
+
 val customKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+val customKeystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+val customKeyAlias = System.getenv("ANDROID_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+val customKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+val requireReleaseSigning = System.getenv("REQUIRE_RELEASE_SIGNING").equals("true", ignoreCase = true)
+
+val hasReleaseSigning = customKeystorePath != null &&
+    customKeystorePassword != null &&
+    customKeyAlias != null &&
+    customKeyPassword != null
+
+if (customKeystorePath != null && !hasReleaseSigning) {
+    throw GradleException(
+        "Incomplete release signing config: ANDROID_KEYSTORE_PATH is set, so ANDROID_KEYSTORE_PASSWORD, " +
+            "ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD must all be provided."
+    )
+}
+
+if (requireReleaseSigning && !hasReleaseSigning) {
+    throw GradleException(
+        "Release signing is required (REQUIRE_RELEASE_SIGNING=true), but GitHub Secrets / env vars " +
+            "(ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD) are missing."
+    )
+}
 
 android {
     namespace = "dev.verre.mobile"
@@ -26,12 +50,15 @@ android {
     }
 
     signingConfigs {
-        if (customKeystorePath != null) {
+        if (hasReleaseSigning) {
             create("release") {
-                storeFile = file(customKeystorePath)
-                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: ""
-                keyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: ""
-                keyPassword = System.getenv("ANDROID_KEY_PASSWORD") ?: ""
+                storeFile = file(customKeystorePath!!)
+                storePassword = customKeystorePassword!!
+                keyAlias = customKeyAlias!!
+                keyPassword = customKeyPassword!!
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }
@@ -40,11 +67,8 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = if (customKeystorePath != null) {
-                signingConfigs.getByName("release")
-            } else {
-                // Keep CI release APKs directly installable even before a custom keystore is configured.
-                signingConfigs.getByName("debug")
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
             }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
