@@ -1,5 +1,6 @@
 package dev.verre.mobile.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
@@ -38,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.ChevronRight
@@ -46,6 +48,7 @@ import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -93,10 +96,12 @@ import dev.verre.mobile.ffi.FfiThreadStatus
 import dev.verre.mobile.ffi.FfiThreadSummary
 import dev.verre.mobile.ui.components.ComposerUsageBar
 import dev.verre.mobile.ui.components.UsageDetailsSheet
+import dev.verre.mobile.ui.components.VerreAgentBadge
 import dev.verre.mobile.ui.components.VerreButton
 import dev.verre.mobile.ui.components.VerreButtonStyle
 import dev.verre.mobile.ui.components.VerreCard
 import dev.verre.mobile.ui.components.VerreCircleIconButton
+import dev.verre.mobile.ui.components.VerreFolderIcon
 import dev.verre.mobile.ui.components.VerreHairlineDivider
 import dev.verre.mobile.ui.components.VerreInputField
 import dev.verre.mobile.ui.components.VerreOptionPickerSheet
@@ -111,6 +116,19 @@ import dev.verre.mobile.ui.theme.VerreType
 import dev.verre.mobile.ui.theme.tabular
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+private data class ProjectRowSummary(
+    val project: FfiProject,
+    val threads: List<FfiThreadSummary>,
+    val latestThread: FfiThreadSummary?,
+    val latestTs: Long,
+    val hasRunning: Boolean,
+    val hasAttention: Boolean,
+)
 
 @Composable
 fun ThreadsScreen(
@@ -132,6 +150,17 @@ fun ThreadsScreen(
     var searchHits by remember { mutableStateOf<List<FfiSearchHit>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     var showNewThreadSheet by remember { mutableStateOf(false) }
+    var showProjectsMenu by remember { mutableStateOf(false) }
+    var showQuickFolderPicker by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = selectedProjectPath != null || searchOpen) {
+        if (searchOpen) {
+            searchOpen = false
+            searchQuery = ""
+        } else {
+            selectedProjectPath = null
+        }
+    }
 
     LaunchedEffect(searchOpen, searchQuery) {
         if (!searchOpen || searchQuery.isBlank()) {
@@ -149,16 +178,55 @@ fun ThreadsScreen(
     val visibleProjects = remember(uiState.projects) {
         uiState.projects.filterNot { it.hidden }
     }
+    val visibleProjectPaths = remember(visibleProjects) {
+        visibleProjects.map { it.path }.toSet()
+    }
     val hiddenPaths = remember(uiState.projects) {
         uiState.projects.filter { it.hidden }.map { it.path }.toSet()
     }
-    val filteredThreads = remember(uiState.threads, selectedProjectPath, hiddenPaths) {
+    val allRootThreads = remember(uiState.threads, hiddenPaths) {
         uiState.threads.filter { thread ->
             !thread.archived &&
                 !thread.internal &&
                 thread.parentThreadId == null &&
-                (thread.cwd == null || thread.cwd !in hiddenPaths) &&
-                (selectedProjectPath == null || thread.cwd == selectedProjectPath)
+                (thread.cwd == null || thread.cwd !in hiddenPaths)
+        }
+    }
+    val projectSummaries = remember(visibleProjects, allRootThreads) {
+        val byPath = allRootThreads.groupBy { it.cwd }
+        visibleProjects.map { proj ->
+            val list = byPath[proj.path].orEmpty().sortedByDescending { it.updatedAt }
+            val latest = list.firstOrNull()
+            ProjectRowSummary(
+                project = proj,
+                threads = list,
+                latestThread = latest,
+                latestTs = latest?.updatedAt ?: proj.lastActivityAt ?: 0L,
+                hasRunning = list.any { it.status == FfiThreadStatus.RUNNING },
+                hasAttention = list.any {
+                    it.status == FfiThreadStatus.AWAITING_INPUT || it.unseenFailureId != null
+                },
+            )
+        }.sortedWith(
+            compareByDescending<ProjectRowSummary> { it.project.pinned }
+                .thenByDescending { it.latestTs },
+        )
+    }
+    val quickChatThreads = remember(allRootThreads, visibleProjectPaths) {
+        allRootThreads.filter { it.cwd == null || it.cwd !in visibleProjectPaths }
+            .sortedWith(
+                compareByDescending<FfiThreadSummary> { it.pinned }
+                    .thenByDescending { it.updatedAt },
+            )
+    }
+    val activeProject = remember(selectedProjectPath, visibleProjects) {
+        selectedProjectPath?.let { path -> visibleProjects.firstOrNull { it.path == path } }
+    }
+    val filteredThreads = remember(allRootThreads, selectedProjectPath) {
+        if (selectedProjectPath == null) {
+            allRootThreads
+        } else {
+            allRootThreads.filter { it.cwd == selectedProjectPath }
         }
     }
     val attentionThreads = remember(filteredThreads) {
@@ -174,18 +242,31 @@ fun ThreadsScreen(
     }
 
     Scaffold(
-        containerColor = c.desk,
+        containerColor = c.canvas,
         topBar = {
             VerreTopBar(
-                backgroundColor = c.desk,
+                backgroundColor = c.canvas,
                 showDivider = scrolled,
+                leading = if (selectedProjectPath != null && !searchOpen) {
+                    {
+                        VerreCircleIconButton(
+                            icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            contentDescription = "Back to projects",
+                            size = 38.dp,
+                            iconSize = 22.dp,
+                            onClick = { selectedProjectPath = null },
+                        )
+                    }
+                } else {
+                    null
+                },
                 title = {
                     if (searchOpen) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(c.card)
+                                .background(c.subtle)
                                 .border(0.5.dp, c.line, RoundedCornerShape(999.dp))
                                 .padding(horizontal = 14.dp, vertical = 9.dp),
                         ) {
@@ -203,6 +284,31 @@ fun ThreadsScreen(
                                 textStyle = VerreType.body.copy(color = c.ink),
                                 cursorBrush = SolidColor(c.ink),
                                 modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    } else if (activeProject != null) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(1.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                VerreFolderIcon(size = 16.dp)
+                                Text(
+                                    text = activeProject.name,
+                                    style = VerreType.navTitle,
+                                    color = c.ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Text(
+                                text = "${filteredThreads.size} conversations",
+                                style = VerreType.caption,
+                                color = c.ink3,
                             )
                         }
                     } else {
@@ -231,6 +337,14 @@ fun ThreadsScreen(
                                 searchQuery = ""
                             },
                         )
+                    } else if (activeProject != null) {
+                        VerreCircleIconButton(
+                            icon = Icons.Default.Add,
+                            contentDescription = "New conversation in ${activeProject.name}",
+                            size = 38.dp,
+                            iconSize = 20.dp,
+                            onClick = { showNewThreadSheet = true },
+                        )
                     } else {
                         VerreCircleIconButton(
                             icon = Icons.Default.Search,
@@ -252,7 +366,7 @@ fun ThreadsScreen(
             )
         },
         floatingActionButton = {
-            if (uiState.connectionState is FfiConnectionState.Connected && !searchOpen) {
+            if (uiState.connectionState is FfiConnectionState.Connected && !searchOpen && activeProject == null) {
                 Box(
                     modifier = Modifier
                         .navigationBarsPadding()
@@ -286,7 +400,7 @@ fun ThreadsScreen(
                     padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
                 ) {
                     Text(
                         text = "Host index in memory: $idxErr",
@@ -304,7 +418,7 @@ fun ThreadsScreen(
                     padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 4.dp)
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
                         .clickable { sessionManager.clearBannerError() },
                 ) {
                     Text(
@@ -312,32 +426,6 @@ fun ThreadsScreen(
                         style = VerreType.facts,
                         color = c.danger,
                     )
-                }
-            }
-
-            if (!searchOpen && visibleProjects.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    VerrePill(
-                        label = "All",
-                        selected = selectedProjectPath == null,
-                        onClick = { selectedProjectPath = null },
-                    )
-                    visibleProjects.forEach { project ->
-                        VerrePill(
-                            label = project.name,
-                            selected = selectedProjectPath == project.path,
-                            onClick = {
-                                selectedProjectPath =
-                                    if (selectedProjectPath == project.path) null else project.path
-                            },
-                        )
-                    }
                 }
             }
 
@@ -357,11 +445,11 @@ fun ThreadsScreen(
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         items(searchHits, key = { it.thread.id }) { hit ->
-                            ThreadCard(
+                            MinimalThreadRow(
                                 thread = hit.thread,
                                 snippetOverride = hit.snippet
                                     .replace("<mark>", "")
@@ -381,47 +469,131 @@ fun ThreadsScreen(
                         }
                     }
                 }
-            } else if (filteredThreads.isEmpty()) {
+            } else if (activeProject != null) {
+                // Inside a selected project: clean list of its conversations
+                if (filteredThreads.isEmpty()) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text(
+                                text = "No conversations in ${activeProject.name} yet",
+                                style = VerreType.facts,
+                                color = c.ink3,
+                            )
+                            VerreButton(
+                                text = "New Conversation",
+                                icon = Icons.Default.Add,
+                                style = VerreButtonStyle.InkFill,
+                                compact = true,
+                                onClick = { showNewThreadSheet = true },
+                            )
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 6.dp,
+                            bottom = 48.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (pinnedThreads.isNotEmpty()) {
+                            item(key = "proj_hdr_pinned") {
+                                SectionHeaderRow(title = "Pinned", count = pinnedThreads.size)
+                            }
+                            items(pinnedThreads, key = { it.id }) { thread ->
+                                MinimalThreadRow(
+                                    thread = thread,
+                                    snippetOverride = null,
+                                    onClick = { onOpenThread(thread.id) },
+                                    onTogglePin = {
+                                        scope.launch {
+                                            sessionManager.updateThread(thread.id, pinned = !thread.pinned)
+                                        }
+                                    },
+                                    onArchive = {
+                                        scope.launch {
+                                            sessionManager.updateThread(thread.id, archived = true)
+                                        }
+                                    },
+                                )
+                            }
+                            if (recentThreads.isNotEmpty()) {
+                                item(key = "proj_hdr_recent") {
+                                    SectionHeaderRow(
+                                        title = "Recent",
+                                        count = recentThreads.size,
+                                        modifier = Modifier.padding(top = 10.dp),
+                                    )
+                                }
+                            }
+                        }
+                        items(recentThreads, key = { it.id }) { thread ->
+                            MinimalThreadRow(
+                                thread = thread,
+                                snippetOverride = null,
+                                onClick = { onOpenThread(thread.id) },
+                                onTogglePin = {
+                                    scope.launch {
+                                        sessionManager.updateThread(thread.id, pinned = !thread.pinned)
+                                    }
+                                },
+                                onArchive = {
+                                    scope.launch {
+                                        sessionManager.updateThread(thread.id, archived = true)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            } else if (projectSummaries.isEmpty() && quickChatThreads.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
                 ) {
-                    VerreCard(
-                        cornerRadius = 22.dp,
-                        padding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
-                    ) {
-                        Text(
-                            text = if (uiState.connectionState is FfiConnectionState.Connecting) {
-                                "Loading conversations…"
-                            } else {
-                                "No conversations yet"
-                            },
-                            style = VerreType.facts,
-                            color = c.ink2,
-                        )
-                    }
+                    Text(
+                        text = if (uiState.connectionState is FfiConnectionState.Connecting) {
+                            "Loading conversations…"
+                        } else {
+                            "No projects or conversations yet"
+                        },
+                        style = VerreType.facts,
+                        color = c.ink3,
+                    )
                 }
             } else {
+                // Home root: Clean Projects overview matching the reference image + Quick Chats section
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
-                        start = 14.dp,
-                        end = 14.dp,
-                        top = 4.dp,
+                        start = 18.dp,
+                        end = 18.dp,
+                        top = 6.dp,
                         bottom = 96.dp,
                     ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    // Warm rounded attention card when any session awaits approval or failed
                     if (attentionThreads.isNotEmpty()) {
                         item(key = "needs_you") {
                             VerreCard(
                                 backgroundColor = c.attentionTint,
                                 borderColor = c.attentionBorder,
-                                cornerRadius = 20.dp,
+                                cornerRadius = 18.dp,
                                 padding = PaddingValues(12.dp),
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 8.dp),
                             ) {
                                 Row(
                                     modifier = Modifier
@@ -443,15 +615,15 @@ fun ThreadsScreen(
                                     )
                                 }
                                 Spacer(Modifier.height(8.dp))
-                                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     attentionThreads.forEach { item ->
                                         Surface(
                                             color = c.card,
-                                            shape = RoundedCornerShape(14.dp),
+                                            shape = RoundedCornerShape(13.dp),
                                             border = BorderStroke(0.5.dp, c.attentionBorder),
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(14.dp))
+                                                .clip(RoundedCornerShape(13.dp))
                                                 .clickable { onOpenThread(item.id) },
                                         ) {
                                             Row(
@@ -459,7 +631,9 @@ fun ThreadsScreen(
                                                     .fillMaxWidth()
                                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                             ) {
+                                                VerreAgentBadge(agentId = item.agentId, size = 18.dp)
                                                 Column(
                                                     modifier = Modifier.weight(1f),
                                                     verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -481,19 +655,6 @@ fun ThreadsScreen(
                                                         color = c.attention,
                                                     )
                                                 }
-                                                Spacer(Modifier.width(8.dp))
-                                                Box(
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(999.dp))
-                                                        .background(c.subtle)
-                                                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                                                ) {
-                                                    Text(
-                                                        text = item.agentId,
-                                                        style = VerreType.monoSmall,
-                                                        color = c.ink2,
-                                                    )
-                                                }
                                             }
                                         }
                                     }
@@ -502,13 +663,89 @@ fun ThreadsScreen(
                         }
                     }
 
-                    // Pinned section when present
-                    if (pinnedThreads.isNotEmpty()) {
-                        item(key = "hdr_pinned") {
-                            SectionLabel(text = "Pinned")
+                    // Projects section (matches reference image: "项目 3   ···" + clean folder rows)
+                    if (projectSummaries.isNotEmpty()) {
+                        item(key = "hdr_projects") {
+                            SectionHeaderRow(
+                                title = "Projects",
+                                count = projectSummaries.size,
+                                trailing = {
+                                    Box {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(30.dp)
+                                                .clip(CircleShape)
+                                                .clickable { showProjectsMenu = true },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.MoreHoriz,
+                                                contentDescription = "Project actions",
+                                                tint = c.ink3,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                        DropdownMenu(
+                                            expanded = showProjectsMenu,
+                                            onDismissRequest = { showProjectsMenu = false },
+                                            containerColor = c.card,
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text("New conversation", style = VerreType.body, color = c.ink) },
+                                                onClick = {
+                                                    showProjectsMenu = false
+                                                    showNewThreadSheet = true
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        if (uiState.appInfo?.manageHost == true) {
+                                                            "Add host folder"
+                                                        } else {
+                                                            "Browse project folder"
+                                                        },
+                                                        style = VerreType.body,
+                                                        color = c.ink,
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showProjectsMenu = false
+                                                    showQuickFolderPicker = true
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Refresh", style = VerreType.body, color = c.ink2) },
+                                                onClick = {
+                                                    showProjectsMenu = false
+                                                    scope.launch { sessionManager.refreshAll() }
+                                                },
+                                            )
+                                        }
+                                    }
+                                },
+                            )
                         }
-                        items(pinnedThreads, key = { it.id }) { thread ->
-                            ThreadCard(
+
+                        items(projectSummaries, key = { "proj:${it.project.path}" }) { summary ->
+                            ProjectOverviewRow(
+                                summary = summary,
+                                onClick = { selectedProjectPath = summary.project.path },
+                            )
+                        }
+                    }
+
+                    // Quick Chats / Unassigned conversations section below projects
+                    if (quickChatThreads.isNotEmpty()) {
+                        item(key = "hdr_quick") {
+                            SectionHeaderRow(
+                                title = "Quick Chats",
+                                count = quickChatThreads.size,
+                                modifier = Modifier.padding(top = if (projectSummaries.isNotEmpty()) 14.dp else 0.dp),
+                            )
+                        }
+                        items(quickChatThreads, key = { it.id }) { thread ->
+                            MinimalThreadRow(
                                 thread = thread,
                                 snippetOverride = null,
                                 onClick = { onOpenThread(thread.id) },
@@ -524,34 +761,25 @@ fun ThreadsScreen(
                                 },
                             )
                         }
-                        if (recentThreads.isNotEmpty()) {
-                            item(key = "hdr_recent") {
-                                SectionLabel(text = "Recent", topPadding = 4.dp)
-                            }
-                        }
-                    }
-
-                    // Individual rounded cards for each conversation
-                    items(recentThreads, key = { it.id }) { thread ->
-                        ThreadCard(
-                            thread = thread,
-                            snippetOverride = null,
-                            onClick = { onOpenThread(thread.id) },
-                            onTogglePin = {
-                                scope.launch {
-                                    sessionManager.updateThread(thread.id, pinned = !thread.pinned)
-                                }
-                            },
-                            onArchive = {
-                                scope.launch {
-                                    sessionManager.updateThread(thread.id, archived = true)
-                                }
-                            },
-                        )
                     }
                 }
             }
         }
+    }
+
+    if (showQuickFolderPicker) {
+        HostFolderPickerSheet(
+            projects = visibleProjects,
+            initialPath = if (uiState.appInfo?.manageHost == true) null else visibleProjects.firstOrNull()?.path,
+            canManageHost = uiState.appInfo?.manageHost == true,
+            sessionManager = sessionManager,
+            onChoose = { path ->
+                selectedProjectPath = path
+                showQuickFolderPicker = false
+                showNewThreadSheet = true
+            },
+            onDismiss = { showQuickFolderPicker = false },
+        )
     }
 
     if (showNewThreadSheet) {
@@ -571,16 +799,155 @@ fun ThreadsScreen(
 }
 
 @Composable
-private fun SectionLabel(
-    text: String,
-    topPadding: androidx.compose.ui.unit.Dp = 0.dp,
+private fun SectionHeaderRow(
+    title: String,
+    count: Int,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
-    Text(
-        text = text,
-        style = VerreType.section,
-        color = VerrePalette.colors.ink3,
-        modifier = Modifier.padding(start = 6.dp, top = topPadding, bottom = 2.dp),
+    val c = VerrePalette.colors
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = title,
+                style = VerreType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
+                color = c.ink2,
+            )
+            Text(
+                text = count.toString(),
+                style = VerreType.rowTitle.tabular,
+                color = c.faint,
+            )
+        }
+        trailing?.invoke()
+    }
+}
+
+@Composable
+private fun ProjectOverviewRow(
+    summary: ProjectRowSummary,
+    onClick: () -> Unit,
+) {
+    val c = VerrePalette.colors
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.985f else 1f,
+        animationSpec = spring(dampingRatio = 0.74f, stiffness = 580f),
+        label = "projRowScale",
     )
+
+    val statusDot = when {
+        summary.hasAttention -> c.attentionDot
+        summary.hasRunning -> c.control
+        else -> Color.Transparent
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(vertical = 10.dp, horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Crisp rounded-square white icon card with sky-blue folder icon
+        Box(modifier = Modifier.size(48.dp)) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(c.card)
+                    .border(0.75.dp, c.line, RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                VerreFolderIcon(size = 24.dp)
+            }
+            if (statusDot != Color.Transparent) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(12.dp)
+                        .clip(CircleShape)
+                        .background(c.canvas)
+                        .padding(2.dp)
+                        .clip(CircleShape)
+                        .background(statusDot),
+                )
+            }
+        }
+
+        Spacer(Modifier.width(14.dp))
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = summary.project.name,
+                    style = VerreType.navTitle.copy(
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = c.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (summary.latestTs > 0L) {
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = formatSmartTime(summary.latestTs),
+                        style = VerreType.facts.tabular,
+                        color = c.faint,
+                    )
+                }
+            }
+
+            val latest = summary.latestThread
+            if (latest != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    VerreAgentBadge(agentId = latest.agentId, size = 15.dp)
+                    Text(
+                        text = latest.title.ifBlank { "Untitled conversation" },
+                        style = VerreType.body,
+                        color = c.ink2,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            } else {
+                Text(
+                    text = "No conversations yet",
+                    style = VerreType.body,
+                    color = c.faint,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -611,7 +978,7 @@ private fun ConnectionSubtitle(state: FfiConnectionState) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ThreadCard(
+private fun MinimalThreadRow(
     thread: FfiThreadSummary,
     snippetOverride: String?,
     onClick: () -> Unit,
@@ -625,213 +992,119 @@ private fun ThreadCard(
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.985f else 1f,
         animationSpec = spring(dampingRatio = 0.74f, stiffness = 580f),
-        label = "threadCardScale",
+        label = "threadRowScale",
     )
 
-    val cardShape = RoundedCornerShape(20.dp)
     val dotColor = when (thread.status) {
         FfiThreadStatus.RUNNING -> c.control
         FfiThreadStatus.AWAITING_INPUT -> c.attentionDot
         FfiThreadStatus.ERROR -> c.danger
         FfiThreadStatus.IDLE -> if (thread.live) c.online else Color.Transparent
     }
-    val cardBorder = when (thread.status) {
-        FfiThreadStatus.AWAITING_INPUT -> c.attentionBorder
-        FfiThreadStatus.ERROR -> c.dangerBorder
-        else -> c.lineSubtle
-    }
 
     Box(modifier = Modifier.fillMaxWidth()) {
-        Surface(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
                 }
-                .clip(cardShape)
+                .clip(RoundedCornerShape(16.dp))
                 .combinedClickable(
                     interactionSource = interactionSource,
                     indication = null,
                     onClick = onClick,
                     onLongClick = { menuExpanded = true },
-                ),
-            shape = cardShape,
-            color = c.card,
-            border = BorderStroke(0.5.dp, cardBorder),
-            shadowElevation = if (c.isDark) 0.dp else 0.75.dp,
+                )
+                .padding(vertical = 10.dp, horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 13.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                // Rounded-square agent monogram badge with status dot overlay
-                Box(modifier = Modifier.size(38.dp)) {
+            Box(modifier = Modifier.size(44.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(c.card)
+                        .border(0.75.dp, c.line, RoundedCornerShape(13.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    VerreAgentBadge(agentId = thread.agentId, size = 21.dp)
+                }
+                if (dotColor != Color.Transparent) {
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(c.subtle)
-                            .border(0.5.dp, c.lineSubtle, RoundedCornerShape(12.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = agentMonogram(thread.agentId),
-                            color = c.ink,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            .align(Alignment.BottomEnd)
+                            .size(11.dp)
+                            .clip(CircleShape)
+                            .background(c.canvas)
+                            .padding(2.dp)
+                            .clip(CircleShape)
+                            .background(dotColor),
+                    )
+                }
+            }
+
+            Spacer(Modifier.width(13.dp))
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (thread.pinned) {
+                        Icon(
+                            imageVector = Icons.Default.PushPin,
+                            contentDescription = "Pinned",
+                            tint = c.faint,
+                            modifier = Modifier.size(12.dp),
                         )
+                        Spacer(Modifier.width(4.dp))
                     }
-                    if (dotColor != Color.Transparent) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .size(11.dp)
-                                .clip(CircleShape)
-                                .background(c.card)
-                                .padding(2.dp)
-                                .clip(CircleShape)
-                                .background(dotColor),
-                        )
-                    }
+                    Text(
+                        text = thread.title.ifBlank { "Untitled conversation" },
+                        style = VerreType.navTitle.copy(
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = c.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = formatSmartTime(thread.updatedAt),
+                        style = VerreType.facts.tabular,
+                        color = c.faint,
+                    )
                 }
 
-                Spacer(Modifier.width(12.dp))
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                val secondary = snippetOverride ?: thread.preview
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (thread.pinned) {
-                            Icon(
-                                imageVector = Icons.Default.PushPin,
-                                contentDescription = "Pinned",
-                                tint = c.faint,
-                                modifier = Modifier.size(12.dp),
-                            )
-                            Spacer(Modifier.width(4.dp))
+                    when (thread.status) {
+                        FfiThreadStatus.RUNNING -> {
+                            Text("Running ·", style = VerreType.caption, color = c.control)
                         }
-                        Text(
-                            text = thread.title.ifBlank { "Untitled conversation" },
-                            style = VerreType.rowTitle,
-                            color = c.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = formatRelativeTime(thread.updatedAt),
-                            style = VerreType.caption.tabular,
-                            color = c.faint,
-                        )
+                        FfiThreadStatus.AWAITING_INPUT -> {
+                            Text("Needs input ·", style = VerreType.caption, color = c.attention)
+                        }
+                        FfiThreadStatus.ERROR -> {
+                            Text("Failed ·", style = VerreType.caption, color = c.danger)
+                        }
+                        FfiThreadStatus.IDLE -> Unit
                     }
-
-                    val secondary = snippetOverride ?: thread.preview
-                    if (!secondary.isNullOrBlank()) {
-                        Text(
-                            text = secondary,
-                            style = VerreType.facts,
-                            color = c.ink2,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-
-                    // Rounded metadata pill strip
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(top = 2.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(c.subtle)
-                                .padding(horizontal = 8.dp, vertical = 3.dp),
-                        ) {
-                            Text(
-                                text = thread.agentId,
-                                style = VerreType.monoSmall,
-                                color = c.ink2,
-                            )
-                        }
-
-                        thread.cwd?.substringAfterLast('/')?.substringAfterLast('\\')?.let { folder ->
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f, fill = false)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(c.subtle)
-                                    .padding(horizontal = 8.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Folder,
-                                    contentDescription = null,
-                                    tint = c.faint,
-                                    modifier = Modifier.size(11.dp),
-                                )
-                                Text(
-                                    text = folder,
-                                    style = VerreType.caption,
-                                    color = c.ink2,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-
-                        when (thread.status) {
-                            FfiThreadStatus.RUNNING -> {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(c.controlTint)
-                                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                                ) {
-                                    Text(
-                                        text = "Running",
-                                        style = VerreType.caption,
-                                        color = c.control,
-                                    )
-                                }
-                            }
-                            FfiThreadStatus.AWAITING_INPUT -> {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(c.attentionTint)
-                                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                                ) {
-                                    Text(
-                                        text = "Needs input",
-                                        style = VerreType.caption,
-                                        color = c.attention,
-                                    )
-                                }
-                            }
-                            FfiThreadStatus.ERROR -> {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(c.dangerTint)
-                                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                                ) {
-                                    Text(
-                                        text = "Failed",
-                                        style = VerreType.caption,
-                                        color = c.danger,
-                                    )
-                                }
-                            }
-                            FfiThreadStatus.IDLE -> Unit
-                        }
-                    }
+                    Text(
+                        text = secondary?.takeIf { it.isNotBlank() } ?: thread.agentId,
+                        style = VerreType.facts,
+                        color = c.ink2,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }
@@ -868,19 +1141,6 @@ private fun ThreadCard(
                 },
             )
         }
-    }
-}
-
-private fun agentMonogram(agentId: String): String {
-    val clean = agentId.trim()
-    if (clean.isEmpty()) return "A"
-    return when (clean.lowercase()) {
-        "claude" -> "C"
-        "codex" -> "X"
-        "antigravity" -> "A"
-        "devin" -> "D"
-        "kiro" -> "K"
-        else -> clean.first().uppercaseChar().toString()
     }
 }
 
@@ -1440,12 +1700,18 @@ internal fun optionSlotRank(category: FfiConfigCategory): Int = when (category) 
     FfiConfigCategory.OTHER -> 3
 }
 
-private fun formatRelativeTime(timestampMs: Long): String {
-    val diffSec = ((System.currentTimeMillis() - timestampMs) / 1000L).coerceAtLeast(0L)
-    return when {
-        diffSec < 60 -> "now"
-        diffSec < 3600 -> "${diffSec / 60}m"
-        diffSec < 86400 -> "${diffSec / 3600}h"
-        else -> "${diffSec / 86400}d"
+private fun formatSmartTime(timestampMs: Long): String {
+    val now = Calendar.getInstance()
+    val target = Calendar.getInstance().apply { timeInMillis = timestampMs }
+    val sameDay = now.get(Calendar.YEAR) == target.get(Calendar.YEAR) &&
+        now.get(Calendar.DAY_OF_YEAR) == target.get(Calendar.DAY_OF_YEAR)
+    if (sameDay) {
+        return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(timestampMs))
+    }
+    val diffDays = ((System.currentTimeMillis() - timestampMs) / 86_400_000L).coerceAtLeast(1L)
+    return if (diffDays < 30L) {
+        "${diffDays}d"
+    } else {
+        SimpleDateFormat("MM/dd", Locale.getDefault()).format(Date(timestampMs))
     }
 }

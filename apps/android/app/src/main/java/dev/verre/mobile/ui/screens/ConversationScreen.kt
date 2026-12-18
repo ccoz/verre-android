@@ -43,21 +43,27 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.CallSplit
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.AlternateEmail
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -103,7 +109,9 @@ import androidx.compose.ui.unit.dp
 import dev.verre.mobile.data.AudioRecorder
 import dev.verre.mobile.data.SessionUiState
 import dev.verre.mobile.data.VerreSessionManager
+import dev.verre.mobile.ffi.FfiConfigCategory
 import dev.verre.mobile.ffi.FfiConfigOption
+import dev.verre.mobile.ffi.FfiConnectionState
 import dev.verre.mobile.ffi.FfiImageAttachment
 import dev.verre.mobile.ffi.FfiInteractionRequest
 import dev.verre.mobile.ffi.FfiItemKind
@@ -118,11 +126,14 @@ import dev.verre.mobile.ui.components.ComposerUsageBar
 import dev.verre.mobile.ui.components.DiffStats
 import dev.verre.mobile.ui.components.MdLinkTarget
 import dev.verre.mobile.ui.components.UsageDetailsSheet
+import dev.verre.mobile.ui.components.VerreAgentBadge
 import dev.verre.mobile.ui.components.VerreButton
 import dev.verre.mobile.ui.components.VerreButtonStyle
 import dev.verre.mobile.ui.components.VerreCard
 import dev.verre.mobile.ui.components.VerreCircleIconButton
 import dev.verre.mobile.ui.components.VerreDiffBlock
+import dev.verre.mobile.ui.components.VerreDrawerIcon
+import dev.verre.mobile.ui.components.VerreFolderIcon
 import dev.verre.mobile.ui.components.VerreHairlineDivider
 import dev.verre.mobile.ui.components.VerreInputField
 import dev.verre.mobile.ui.components.VerreMarkdown
@@ -299,6 +310,7 @@ fun ConversationScreen(
     var showRawLogSheet by remember { mutableStateOf(false) }
     var rawEntries by remember { mutableStateOf<List<FfiRawEntry>>(emptyList()) }
     var showOverflowMenu by remember { mutableStateOf(false) }
+    var showComposerAddMenu by remember { mutableStateOf(false) }
     var activeOptionPicker by remember { mutableStateOf<FfiConfigOption?>(null) }
     var showExtraOptionsSheet by remember { mutableStateOf(false) }
     var showUsageDetailsSheet by remember { mutableStateOf(false) }
@@ -451,6 +463,14 @@ fun ConversationScreen(
         }
     }
 
+    val hostDisplayName = uiState.activeHost?.displayName
+        ?: uiState.appInfo?.hostname?.takeUnless { it.equals("localhost", ignoreCase = true) }
+        ?: "Verre"
+    val folderDisplayName = remember(thread?.cwd) {
+        thread?.cwd?.substringAfterLast('/')?.substringAfterLast('\\')?.takeIf { it.isNotBlank() }
+    }
+    val isHostOnline = uiState.connectionState is FfiConnectionState.Connected
+
     Scaffold(
         containerColor = c.canvas,
         topBar = {
@@ -459,68 +479,91 @@ fun ConversationScreen(
                 showDivider = scrolled,
                 leading = {
                     VerreCircleIconButton(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                         contentDescription = "Back",
+                        size = 40.dp,
+                        iconSize = 22.dp,
                         onClick = onBack,
                     )
                 },
                 title = {
-                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(
-                            text = thread?.title?.ifBlank { "Untitled conversation" } ?: "Conversation",
-                            style = VerreType.navTitle,
-                            color = c.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { showOverflowMenu = true }
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            if (isRunning) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(c.control),
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Text(
+                                    text = thread?.title?.ifBlank { "Untitled conversation" } ?: "Conversation",
+                                    style = VerreType.navTitle,
+                                    color = c.ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
                                 )
-                            } else if (thread?.status == FfiThreadStatus.AWAITING_INPUT) {
                                 Box(
                                     modifier = Modifier
-                                        .size(6.dp)
+                                        .size(19.dp)
                                         .clip(CircleShape)
-                                        .background(c.attentionDot),
+                                        .background(c.subtle),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.KeyboardArrowDown,
+                                        contentDescription = "Conversation actions",
+                                        tint = c.ink3,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                if (isRunning) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(c.control),
+                                    )
+                                } else if (thread?.status == FfiThreadStatus.AWAITING_INPUT) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(c.attentionDot),
+                                    )
+                                }
+                                if (folderDisplayName != null) {
+                                    VerreFolderIcon(size = 13.dp)
+                                }
+                                Text(
+                                    text = buildString {
+                                        if (folderDisplayName != null) {
+                                            append(folderDisplayName)
+                                            append(" · ")
+                                        }
+                                        append(hostDisplayName)
+                                    },
+                                    style = VerreType.caption,
+                                    color = c.ink3,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            Text(
-                                text = buildString {
-                                    append(thread?.agentId.orEmpty())
-                                    thread?.cwd?.substringAfterLast('/')?.substringAfterLast('\\')?.let {
-                                        append(" · $it")
-                                    }
-                                },
-                                style = VerreType.caption,
-                                color = c.ink3,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
                         }
-                    }
-                },
-                actions = {
-                    if (!thread?.cwd.isNullOrBlank()) {
-                        VerreCircleIconButton(
-                            icon = Icons.Default.Code,
-                            contentDescription = "Workspace diffs & files",
-                            onClick = { showWorkspaceSheet = true },
-                        )
-                    }
-                    Box {
-                        VerreCircleIconButton(
-                            icon = Icons.Default.MoreVert,
-                            contentDescription = "More",
-                            onClick = { showOverflowMenu = true },
-                        )
+
                         DropdownMenu(
                             expanded = showOverflowMenu,
                             onDismissRequest = { showOverflowMenu = false },
@@ -588,6 +631,29 @@ fun ConversationScreen(
                                 }
                             }
                         }
+                    }
+                },
+                actions = {
+                    if (!thread?.cwd.isNullOrBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clickable { showWorkspaceSheet = true },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(c.card)
+                                    .border(0.75.dp, c.line, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                VerreDrawerIcon(size = 18.dp, tint = c.ink)
+                            }
+                        }
+                    } else {
+                        Spacer(Modifier.size(42.dp))
                     }
                 },
             )
@@ -860,15 +926,15 @@ fun ConversationScreen(
 
                     Surface(
                         color = c.composerCard,
-                        shape = RoundedCornerShape(22.dp),
+                        shape = RoundedCornerShape(26.dp),
                         border = BorderStroke(0.75.dp, c.line),
-                        shadowElevation = if (c.isDark) 0.dp else 3.dp,
+                        shadowElevation = if (c.isDark) 0.dp else 2.dp,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 15.dp, end = 11.dp, top = 14.dp, bottom = 10.dp),
+                                .padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             // Attached image thumbnails & @file chips
@@ -948,7 +1014,7 @@ fun ConversationScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = 52.dp),
+                                    .heightIn(min = 48.dp),
                             ) {
                                 if (draftText.isEmpty()) {
                                     Text(
@@ -977,86 +1043,160 @@ fun ConversationScreen(
                                 verticalAlignment = Alignment.Bottom,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                // Wrapping capability option chips & attach button (matches Composer.tsx flex-wrap)
+                                // Reference-style wrapping toolbar: + menu, mode/danger pill, agent-badge model chip, thought chip
                                 FlowRow(
                                     modifier = Modifier.weight(1f),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    if (agent?.imageInput == true) {
+                                    Box {
                                         Box(
                                             modifier = Modifier
-                                                .size(28.dp)
-                                                .clip(RoundedCornerShape(9.dp))
-                                                .background(c.subtle)
-                                                .clickable {
-                                                    photoPickerLauncher.launch(
-                                                        PickVisualMediaRequest(
-                                                            ActivityResultContracts.PickVisualMedia.ImageOnly,
-                                                        ),
-                                                    )
-                                                },
+                                                .size(30.dp)
+                                                .clip(CircleShape)
+                                                .clickable { showComposerAddMenu = true },
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Default.AddPhotoAlternate,
-                                                contentDescription = "Attach image",
+                                                imageVector = Icons.Default.Add,
+                                                contentDescription = "Add attachment or mention",
                                                 tint = c.ink2,
-                                                modifier = Modifier.size(15.dp),
+                                                modifier = Modifier.size(20.dp),
                                             )
+                                        }
+                                        DropdownMenu(
+                                            expanded = showComposerAddMenu,
+                                            onDismissRequest = { showComposerAddMenu = false },
+                                            containerColor = c.card,
+                                        ) {
+                                            if (agent?.imageInput == true) {
+                                                DropdownMenuItem(
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            Icons.Default.AddPhotoAlternate,
+                                                            contentDescription = null,
+                                                            tint = c.ink2,
+                                                            modifier = Modifier.size(18.dp),
+                                                        )
+                                                    },
+                                                    text = { Text("Attach image", style = VerreType.body, color = c.ink) },
+                                                    onClick = {
+                                                        showComposerAddMenu = false
+                                                        photoPickerLauncher.launch(
+                                                            PickVisualMediaRequest(
+                                                                ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                                            ),
+                                                        )
+                                                    },
+                                                )
+                                            }
+                                            if (!thread?.cwd.isNullOrBlank()) {
+                                                DropdownMenuItem(
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            Icons.Default.AlternateEmail,
+                                                            contentDescription = null,
+                                                            tint = c.ink2,
+                                                            modifier = Modifier.size(18.dp),
+                                                        )
+                                                    },
+                                                    text = { Text("Mention file (@)", style = VerreType.body, color = c.ink) },
+                                                    onClick = {
+                                                        showComposerAddMenu = false
+                                                        val sep = if (draftText.isEmpty() || draftText.last().isWhitespace()) "" else " "
+                                                        draftText = "$draftText$sep@"
+                                                    },
+                                                )
+                                            }
+                                            if (!timeline?.commands.isNullOrEmpty()) {
+                                                DropdownMenuItem(
+                                                    leadingIcon = {
+                                                        Icon(
+                                                            Icons.Default.Terminal,
+                                                            contentDescription = null,
+                                                            tint = c.ink2,
+                                                            modifier = Modifier.size(18.dp),
+                                                        )
+                                                    },
+                                                    text = { Text("Slash command (/)", style = VerreType.body, color = c.ink) },
+                                                    onClick = {
+                                                        showComposerAddMenu = false
+                                                        draftText = if (draftText.isBlank()) "/" else draftText
+                                                    },
+                                                )
+                                            }
                                         }
                                     }
 
-                                    primaryOptions.forEach { option ->
+                                    // Display active danger/mode first like the reference bar, then model, thought level, others
+                                    val displayOptions = remember(primaryOptions) {
+                                        val dangerFirst = primaryOptions.filter { opt ->
+                                            val ch = opt.choices.firstOrNull { it.value == opt.currentValue }
+                                            isDangerChoice(opt, ch)
+                                        }
+                                        val rest = primaryOptions.filterNot { it in dangerFirst }
+                                        dangerFirst + rest
+                                    }
+
+                                    displayOptions.forEach { option ->
                                         val activeChoice =
                                             option.choices.firstOrNull { it.value == option.currentValue }
                                         val danger = isDangerChoice(option, activeChoice)
+                                        val isModel = option.category == FfiConfigCategory.MODEL
                                         Row(
                                             modifier = Modifier
-                                                .clip(RoundedCornerShape(9.dp))
-                                                .background(if (danger) c.dangerTint else c.subtle)
-                                                .then(
-                                                    if (danger) {
-                                                        Modifier.border(0.5.dp, c.dangerBorder, RoundedCornerShape(9.dp))
-                                                    } else {
-                                                        Modifier
-                                                    },
-                                                )
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(if (danger) c.dangerTint else Color.Transparent)
                                                 .clickable { activeOptionPicker = option }
-                                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                                                .padding(
+                                                    horizontal = if (danger) 9.dp else 6.dp,
+                                                    vertical = 5.dp,
+                                                ),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                                         ) {
-                                            Icon(
-                                                imageVector = optionCategoryIcon(option, activeChoice),
-                                                contentDescription = null,
-                                                tint = if (danger) c.danger else c.ink3,
-                                                modifier = Modifier.size(13.dp),
-                                            )
+                                            if (isModel) {
+                                                VerreAgentBadge(agentId = thread?.agentId, size = 16.dp)
+                                            } else if (danger || option.category == FfiConfigCategory.MODE) {
+                                                Icon(
+                                                    imageVector = optionCategoryIcon(option, activeChoice),
+                                                    contentDescription = null,
+                                                    tint = if (danger) c.danger else c.ink3,
+                                                    modifier = Modifier.size(15.dp),
+                                                )
+                                            }
                                             Text(
                                                 text = activeChoice?.let { formatChoiceLabel(option, it) }
                                                     ?: option.currentValue.ifBlank { option.name },
-                                                style = VerreType.caption,
-                                                color = if (danger) c.danger else c.ink2,
+                                                style = VerreType.facts.copy(
+                                                    fontWeight = if (isModel || danger) FontWeight.Medium else FontWeight.Normal,
+                                                ),
+                                                color = when {
+                                                    danger -> c.danger
+                                                    isModel -> c.ink
+                                                    else -> c.ink2
+                                                },
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.widthIn(max = if (isModel) 118.dp else 130.dp),
                                             )
-                                            Icon(
-                                                imageVector = Icons.Default.KeyboardArrowDown,
-                                                contentDescription = null,
-                                                tint = if (danger) c.danger else c.faint,
-                                                modifier = Modifier.size(14.dp),
-                                            )
+                                            if (!danger && !isModel) {
+                                                Icon(
+                                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                                    contentDescription = null,
+                                                    tint = c.faint,
+                                                    modifier = Modifier.size(14.dp),
+                                                )
+                                            }
                                         }
                                     }
 
                                     if (extraOptions.isNotEmpty()) {
                                         Row(
                                             modifier = Modifier
-                                                .clip(RoundedCornerShape(9.dp))
-                                                .background(c.subtle)
+                                                .clip(RoundedCornerShape(10.dp))
                                                 .clickable { showExtraOptionsSheet = true }
-                                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                                                .padding(horizontal = 6.dp, vertical = 5.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(3.dp),
                                         ) {
@@ -1064,7 +1204,7 @@ fun ConversationScreen(
                                                 imageVector = Icons.Default.Tune,
                                                 contentDescription = "More options",
                                                 tint = c.ink3,
-                                                modifier = Modifier.size(13.dp),
+                                                modifier = Modifier.size(14.dp),
                                             )
                                             Text(
                                                 text = "+${extraOptions.size}",
@@ -1133,9 +1273,14 @@ fun ConversationScreen(
                                     Box(
                                         modifier = Modifier
                                             .size(36.dp)
-                                            .alpha(if (showStop || canSend) 1f else 0.32f)
                                             .clip(CircleShape)
-                                            .background(if (showStop) c.danger else c.inkFill)
+                                            .background(
+                                                when {
+                                                    showStop -> c.danger
+                                                    canSend -> c.inkFill
+                                                    else -> c.subtle
+                                                },
+                                            )
                                             .clickable(enabled = showStop || canSend) {
                                                 if (showStop) {
                                                     scope.launch { sessionManager.interruptThread(threadId) }
@@ -1170,7 +1315,11 @@ fun ConversationScreen(
                                         Icon(
                                             imageVector = if (showStop) Icons.Default.Stop else Icons.Default.ArrowUpward,
                                             contentDescription = if (showStop) "Stop" else "Send",
-                                            tint = if (showStop) Color.White else c.onFill,
+                                            tint = when {
+                                                showStop -> Color.White
+                                                canSend -> c.onFill
+                                                else -> c.faint
+                                            },
                                             modifier = Modifier.size(18.dp),
                                         )
                                     }
@@ -1179,10 +1328,13 @@ fun ConversationScreen(
                         }
                     }
 
-                    // Below-composer context meter & agent rate-limit strip (reusing Verre's pushed data, zero extra RPCs)
+                    // Bottom status bar below composer (host + folder on left, quota ring + context pie on right)
                     ComposerUsageBar(
                         usage = timeline?.usage,
                         agent = agent,
+                        hostName = hostDisplayName,
+                        isHostOnline = isHostOnline,
+                        folderName = folderDisplayName ?: "Quick chat",
                         onOpenDetails = { showUsageDetailsSheet = true },
                     )
                 }
@@ -1246,6 +1398,23 @@ fun ConversationScreen(
                                 item = block.item,
                                 copyText = block.copyText,
                                 onOpenLink = handleOpenLink,
+                                onForkTurn = if (agent?.forkAtTurn == true && !isRunning && block.item.turnId != null) {
+                                    {
+                                        scope.launch {
+                                            sessionManager.forkThread(threadId, block.item.turnId)
+                                                .onSuccess { forked -> onOpenThread(forked.id) }
+                                        }
+                                    }
+                                } else if (agent?.forkWhole == true && !isRunning) {
+                                    {
+                                        scope.launch {
+                                            sessionManager.forkThread(threadId)
+                                                .onSuccess { forked -> onOpenThread(forked.id) }
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
                                 onRespondPermission = { reqId, optId ->
                                     scope.launch { sessionManager.respondPermission(threadId, reqId, optId) }
                                 },
@@ -1577,11 +1746,6 @@ private fun ToolStepRow(
 ) {
     val c = VerrePalette.colors
     var expanded by remember(tool.callId) { mutableStateOf(false) }
-    val statusDot = when (tool.status) {
-        "failed" -> c.danger
-        "in_progress", "pending" -> c.control
-        else -> c.faint
-    }
 
     val displayTitle = remember(tool.kind, tool.title, tool.name) {
         val raw = tool.title.ifBlank { tool.name ?: tool.kind }
@@ -1607,6 +1771,24 @@ private fun ToolStepRow(
         DiffStats(adds, dels)
     }
 
+    val toolIcon = when (tool.kind) {
+        "execute" -> Icons.Default.Terminal
+        "edit" -> Icons.Default.Edit
+        "read" -> Icons.Default.Description
+        "search" -> Icons.Default.Search
+        "delete" -> Icons.Default.DeleteOutline
+        else -> Icons.Default.Build
+    }
+    val toolVerb = when (tool.kind) {
+        "execute" -> "Ran"
+        "edit" -> "Edited"
+        "read" -> "Read"
+        "search" -> "Searched"
+        "delete" -> "Deleted"
+        "move" -> "Moved"
+        else -> null
+    }
+
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -1615,14 +1797,36 @@ private fun ToolStepRow(
                 .clickable { expanded = !expanded }
                 .padding(vertical = 4.dp, horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            Icon(
+                imageVector = if (expanded) Icons.Default.ExpandMore else Icons.Default.ChevronRight,
+                contentDescription = null,
+                tint = c.faint,
+                modifier = Modifier.size(15.dp),
+            )
             Box(
                 modifier = Modifier
-                    .size(5.5.dp)
-                    .clip(CircleShape)
-                    .background(statusDot),
-            )
+                    .size(24.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(c.card)
+                    .border(0.75.dp, c.line, RoundedCornerShape(7.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = toolIcon,
+                    contentDescription = null,
+                    tint = if (tool.status == "failed") c.danger else if (tool.status == "in_progress") c.control else c.ink2,
+                    modifier = Modifier.size(13.dp),
+                )
+            }
+            if (toolVerb != null) {
+                Text(
+                    text = toolVerb,
+                    style = VerreType.facts.copy(fontWeight = FontWeight.Medium),
+                    color = c.ink,
+                )
+            }
             Text(
                 text = displayTitle,
                 style = VerreType.facts,
@@ -1649,12 +1853,6 @@ private fun ToolStepRow(
                     }
                 }
             }
-            Icon(
-                imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                contentDescription = null,
-                tint = c.faint,
-                modifier = Modifier.size(15.dp),
-            )
         }
 
         AnimatedVisibility(visible = expanded) {
@@ -1755,6 +1953,7 @@ private fun SingleTimelineItem(
     item: FfiTimelineItem,
     copyText: String?,
     onOpenLink: (MdLinkTarget) -> Unit,
+    onForkTurn: (() -> Unit)?,
     onRespondPermission: (String, String) -> Unit,
     onRespondQuestions: (String, Map<String, List<String>>) -> Unit,
     onCancelRequest: (String) -> Unit,
@@ -1882,8 +2081,10 @@ private fun SingleTimelineItem(
                 }
             }
             val meta = buildList {
-                kind.durationMs?.let { ms -> add("${"%.1f".format(ms.toDouble() / 1000.0)}s") }
-                kind.usage?.output?.let { out -> add("$out tok") }
+                kind.durationMs?.let { ms ->
+                    val secs = ms.toDouble() / 1000.0
+                    add(if (secs >= 10.0) "${secs.roundToInt()}s" else "${"%.1f".format(secs)}s")
+                }
                 if (kind.stopReason != "end_turn") add(kind.stopReason)
             }.joinToString(" · ")
 
@@ -1891,39 +2092,47 @@ private fun SingleTimelineItem(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    if (meta.isNotEmpty()) {
-                        Text(
-                            text = meta,
-                            style = VerreType.caption.tabular,
-                            color = c.faint,
-                        )
-                    }
                     if (!copyText.isNullOrBlank()) {
-                        Row(
+                        Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
                                 .clickable {
                                     clipboard.setText(AnnotatedString(copyText))
                                     copied = true
                                 }
-                                .padding(horizontal = 5.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                .padding(3.dp),
                         ) {
                             Icon(
                                 imageVector = if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
                                 contentDescription = "Copy reply",
                                 tint = if (copied) c.online else c.faint,
-                                modifier = Modifier.size(13.dp),
-                            )
-                            Text(
-                                text = if (copied) "Copied" else "Copy",
-                                style = VerreType.caption,
-                                color = if (copied) c.online else c.faint,
+                                modifier = Modifier.size(15.dp),
                             )
                         }
+                    }
+                    if (onForkTurn != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = onForkTurn)
+                                .padding(3.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.CallSplit,
+                                contentDescription = "Fork from here",
+                                tint = c.faint,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                    }
+                    if (meta.isNotEmpty()) {
+                        Text(
+                            text = meta,
+                            style = VerreType.facts.tabular,
+                            color = c.faint,
+                        )
                     }
                 }
             }

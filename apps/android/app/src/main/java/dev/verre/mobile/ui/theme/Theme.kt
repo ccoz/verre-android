@@ -72,6 +72,11 @@ data class VerreColors(
     val diffAddText: Color,
     val diffDelBg: Color,
     val diffDelText: Color,
+    // Visual accents (folder, quota ring, context pie)
+    val folderBlue: Color,
+    val quotaRingFill: Color,
+    val contextPieBg: Color,
+    val contextPieFill: Color,
 )
 
 val LightVerreColors = VerreColors(
@@ -109,12 +114,16 @@ val LightVerreColors = VerreColors(
     danger = hex(0xDC2626),
     dangerTint = hex(0xFEF2F2),
     dangerBorder = hex(0xDC2626, 0.20f),
-    inlineCodeBg = hex(0x000000, 0.055f),
-    inlineCodeText = hex(0x18181B),
+    inlineCodeBg = hex(0xF9EFEA),
+    inlineCodeText = hex(0x8E4A26),
     diffAddBg = hex(0x1A7F4B, 0.09f),
     diffAddText = hex(0x157347),
     diffDelBg = hex(0xCF222E, 0.08f),
     diffDelText = hex(0xB91C1C),
+    folderBlue = hex(0x36A2F8),
+    quotaRingFill = hex(0x3B82F6),
+    contextPieBg = hex(0xDCF3E2),
+    contextPieFill = hex(0x4CAF6A),
 )
 
 val DarkVerreColors = VerreColors(
@@ -152,12 +161,16 @@ val DarkVerreColors = VerreColors(
     danger = hex(0xF87171),
     dangerTint = hex(0x2E1C1E),
     dangerBorder = hex(0xF87171, 0.28f),
-    inlineCodeBg = hex(0xFFFFFF, 0.09f),
-    inlineCodeText = hex(0xEFEFF1),
+    inlineCodeBg = hex(0x2E2420),
+    inlineCodeText = hex(0xF0A982),
     diffAddBg = hex(0x3FB978, 0.13f),
     diffAddText = hex(0x6EE7B7),
     diffDelBg = hex(0xF85149, 0.12f),
     diffDelText = hex(0xFCA5A5),
+    folderBlue = hex(0x52B0FF),
+    quotaRingFill = hex(0x60A5FA),
+    contextPieBg = hex(0x1E3526),
+    contextPieFill = hex(0x5BD07F),
 )
 
 val LocalVerreColors = staticCompositionLocalOf { LightVerreColors }
