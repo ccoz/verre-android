@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -43,7 +44,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddPhotoAlternate
@@ -82,7 +82,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -98,23 +97,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.verre.mobile.data.AudioRecorder
 import dev.verre.mobile.data.SessionUiState
 import dev.verre.mobile.data.VerreSessionManager
 import dev.verre.mobile.ffi.FfiConfigCategory
 import dev.verre.mobile.ffi.FfiConfigOption
-import dev.verre.mobile.ffi.FfiConnectionState
 import dev.verre.mobile.ffi.FfiGitStatus
 import dev.verre.mobile.ffi.FfiImageAttachment
 import dev.verre.mobile.ffi.FfiInteractionRequest
@@ -128,6 +126,7 @@ import dev.verre.mobile.ffi.FfiTimelineItem
 import dev.verre.mobile.ffi.FfiToolCall
 import dev.verre.mobile.ui.components.ComposerUsageBar
 import dev.verre.mobile.ui.components.DiffStats
+import dev.verre.mobile.ui.components.DiffStatsBadges
 import dev.verre.mobile.ui.components.MdLinkTarget
 import dev.verre.mobile.ui.components.UsageDetailsSheet
 import dev.verre.mobile.ui.components.VerreAgentBadge
@@ -153,6 +152,8 @@ import dev.verre.mobile.ui.components.formatChoiceLabel
 import dev.verre.mobile.ui.components.isDangerChoice
 import dev.verre.mobile.ui.components.optionCategoryIcon
 import dev.verre.mobile.ui.components.partitionConfigOptions
+import dev.verre.mobile.ui.components.rememberCopyAction
+import dev.verre.mobile.ui.components.rememberDecodedBase64Image
 import dev.verre.mobile.ui.components.unwrapShellCommand
 import dev.verre.mobile.ui.theme.VerrePalette
 import dev.verre.mobile.ui.theme.VerreType
@@ -164,9 +165,15 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import kotlin.math.roundToInt
 
+private val MENTION_TRIGGER_REGEX = Regex("(?:^|\\s)@([^\\s@]*)$")
+private val MENTION_TAIL_REGEX = Regex("@[^\\s@]*$")
+private val SLASH_COMMAND_REGEX = Regex("^/(\\S*)$")
+private val REASONING_WHITESPACE_REGEX = Regex("\\s+")
+private val REASONING_HEADING_REGEX = Regex("^[ \\t]*\\*\\*(.+?)\\*\\*[ \\t]*$", RegexOption.MULTILINE)
+
 private data class LocalImageDraft(
     val id: String,
-    val preview: Bitmap,
+    val preview: ImageBitmap,
     val attachment: FfiImageAttachment,
 )
 
@@ -269,10 +276,25 @@ private suspend fun loadImageAttachmentFromUri(
         val out = ByteArrayOutputStream()
         scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
         val compressed = out.toByteArray()
+        val thumbSide = 168
+        val thumbRatio = thumbSide.toFloat() / maxOf(scaled.width, scaled.height).toFloat()
+        val thumb = if (thumbRatio < 1f) {
+            Bitmap.createScaledBitmap(
+                scaled,
+                (scaled.width * thumbRatio).roundToInt().coerceAtLeast(1),
+                (scaled.height * thumbRatio).roundToInt().coerceAtLeast(1),
+                true,
+            )
+        } else {
+            scaled
+        }
+        val previewImage = thumb.asImageBitmap()
+        if (scaled !== decoded) decoded.recycle()
+        if (thumb !== scaled) scaled.recycle()
         val b64 = Base64.encodeToString(compressed, Base64.NO_WRAP)
         LocalImageDraft(
             id = "${uri}_${System.nanoTime()}",
-            preview = scaled,
+            preview = previewImage,
             attachment = FfiImageAttachment(
                 mimeType = "image/jpeg",
                 base64Data = b64,
@@ -295,9 +317,6 @@ fun ConversationScreen(
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
-    val scrolled by remember {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 8 }
-    }
     val recorder = remember { AudioRecorder(scope) }
 
     val initialDraft = remember(threadId, uiState.activeHost?.origin) {
@@ -328,19 +347,33 @@ fun ConversationScreen(
     var loadedMentionKey by remember { mutableStateOf<String?>(null) }
     var headerGitStatus by remember(threadId) { mutableStateOf<FfiGitStatus?>(null) }
 
-    val timeline: FfiThreadTimeline? = uiState.timelines[threadId]
-    val thread = timeline?.thread ?: uiState.threads.firstOrNull { it.id == threadId }
-    val agent = uiState.agents.firstOrNull { it.id == thread?.agentId }
+    val timelineFlow = remember(sessionManager, threadId) { sessionManager.timelineFlow(threadId) }
+    val timeline: FfiThreadTimeline? by timelineFlow.collectAsStateWithLifecycle(
+        initialValue = sessionManager.timelineSnapshot(threadId),
+    )
+    val thread = timeline?.thread ?: remember(uiState.threads, threadId) {
+        uiState.threads.firstOrNull { it.id == threadId }
+    }
+    val agent = remember(uiState.agents, thread?.agentId) {
+        uiState.agents.firstOrNull { it.id == thread?.agentId }
+    }
     val isRunning = thread?.status == FfiThreadStatus.RUNNING
     val blocks = remember(timeline?.items) { groupTimelineItems(timeline?.items.orEmpty()) }
+    val (primaryOptions, extraOptions) = remember(timeline?.options) {
+        partitionConfigOptions(timeline?.options.orEmpty())
+    }
 
+    val attachedFilesSnapshot = attachedFiles.toList()
     val latestDraftText by rememberUpdatedState(draftText)
-    val latestAttachedFiles by rememberUpdatedState(attachedFiles.toList())
+    val latestAttachedFiles by rememberUpdatedState(attachedFilesSnapshot)
 
-    // Debounced draft persistence so edits survive app kills too.
-    LaunchedEffect(threadId, draftText, attachedFiles.size) {
+    // Debounced draft persistence (skips no-op write on initial open).
+    LaunchedEffect(threadId, draftText, attachedFilesSnapshot) {
+        if (draftText == initialDraft.text && attachedFilesSnapshot == initialDraft.files) {
+            return@LaunchedEffect
+        }
         delay(220)
-        sessionManager.saveDraft(threadId, draftText, attachedFiles.toList())
+        sessionManager.saveDraft(threadId, draftText, attachedFilesSnapshot)
     }
 
     val micPermLauncher = rememberLauncherForActivityResult(
@@ -402,7 +435,7 @@ fun ConversationScreen(
 
     // Detect active @mention query at end of composer text.
     val mentionMatch = remember(draftText) {
-        Regex("(?:^|\\s)@([^\\s@]*)$").find(draftText)
+        MENTION_TRIGGER_REGEX.find(draftText)
     }
 
     // Fetch workspace file suggestions + agent mention targets (skills/plugins/apps) on @.
@@ -448,7 +481,7 @@ fun ConversationScreen(
 
     // Detect active /slash command autocomplete (when input starts with / and no space yet).
     val slashSuggestions = remember(draftText, timeline?.commands) {
-        val match = Regex("^/(\\S*)$").matchEntire(draftText) ?: return@remember emptyList<FfiSlashCommand>()
+        val match = SLASH_COMMAND_REGEX.matchEntire(draftText) ?: return@remember emptyList<FfiSlashCommand>()
         val query = match.groupValues[1].lowercase()
         val commands = timeline?.commands.orEmpty()
         commands.filter { cmd ->
@@ -473,20 +506,43 @@ fun ConversationScreen(
         }
     }
 
-    val handleOpenLink: (MdLinkTarget) -> Unit = { target ->
-        when (target) {
-            is MdLinkTarget.Web -> runCatching { uriHandler.openUri(target.url) }
-            is MdLinkTarget.File -> activeFileLink = target
+    val handleOpenLink: (MdLinkTarget) -> Unit = remember(uriHandler) {
+        { target ->
+            when (target) {
+                is MdLinkTarget.Web -> runCatching { uriHandler.openUri(target.url) }
+                is MdLinkTarget.File -> activeFileLink = target
+            }
+        }
+    }
+    val handlePreviewFile: (String) -> Unit = remember {
+        { relPath ->
+            activeFileLink = MdLinkTarget.File(path = relPath, line = null, label = relPath)
+        }
+    }
+    val handleRespondPermission: (String, String) -> Unit = remember(scope, sessionManager, threadId) {
+        { reqId, optId ->
+            scope.launch { sessionManager.respondPermission(threadId, reqId, optId) }
+        }
+    }
+    val handleRespondQuestions: (String, Map<String, List<String>>) -> Unit = remember(scope, sessionManager, threadId) {
+        { reqId, answers ->
+            scope.launch { sessionManager.respondQuestions(threadId, reqId, answers) }
+        }
+    }
+    val handleCancelRequest: (String) -> Unit = remember(scope, sessionManager, threadId) {
+        { reqId ->
+            scope.launch { sessionManager.cancelRequest(threadId, reqId) }
         }
     }
 
-    val hostDisplayName = uiState.activeHost?.displayName
-        ?: uiState.appInfo?.hostname?.takeUnless { it.equals("localhost", ignoreCase = true) }
-        ?: "Verre"
+    val hostDisplayName = remember(uiState.activeHost, uiState.appInfo) {
+        uiState.activeHost?.displayName
+            ?: uiState.appInfo?.hostname?.takeUnless { it.equals("localhost", ignoreCase = true) }
+            ?: "Verre"
+    }
     val folderDisplayName = remember(thread?.cwd) {
         thread?.cwd?.substringAfterLast('/')?.substringAfterLast('\\')?.takeIf { it.isNotBlank() }
     }
-    val isHostOnline = uiState.connectionState is FfiConnectionState.Connected
 
     val gitChangeCount = headerGitStatus?.files?.size ?: 0
     val gitAdds = remember(headerGitStatus) {
@@ -584,20 +640,7 @@ fun ConversationScreen(
                                     style = VerreType.caption.tabular.copy(fontWeight = FontWeight.Medium),
                                     color = c.ink2,
                                 )
-                                if (gitAdds > 0) {
-                                    Text(
-                                        text = "+$gitAdds",
-                                        style = VerreType.caption.tabular,
-                                        color = c.diffAddText,
-                                    )
-                                }
-                                if (gitDels > 0) {
-                                    Text(
-                                        text = "-$gitDels",
-                                        style = VerreType.caption.tabular,
-                                        color = c.diffDelText,
-                                    )
-                                }
+                                DiffStatsBadges(adds = gitAdds, dels = gitDels)
                             } else {
                                 VerreDrawerIcon(size = 17.dp, tint = c.ink2)
                             }
@@ -630,19 +673,6 @@ fun ConversationScreen(
                                     }
                                 },
                             )
-                            if (agent?.forkWhole == true && !isRunning) {
-                                VerreMenuItem(
-                                    text = "Fork conversation",
-                                    icon = Icons.AutoMirrored.Filled.CallSplit,
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        scope.launch {
-                                            sessionManager.forkThread(threadId)
-                                                .onSuccess { forked -> onOpenThread(forked.id) }
-                                        }
-                                    },
-                                )
-                            }
                             if (thread != null) {
                                 VerreMenuItem(
                                     text = if (thread.pinned) "Unpin" else "Pin",
@@ -721,7 +751,6 @@ fun ConversationScreen(
                                         text = pending.text,
                                         files = pending.files,
                                         images = emptyList(),
-                                        forceNewId = true,
                                     )
                                 }
                             }) {
@@ -858,7 +887,11 @@ fun ConversationScreen(
                                 .fillMaxWidth()
                                 .heightIn(max = 210.dp),
                         ) {
-                            items(mentionSuggestions, key = { it.key }) { item ->
+                            items(
+                                items = mentionSuggestions,
+                                key = { it.key },
+                                contentType = { if (it is MentionSuggestion.AgentTarget) "agent_mention" else "file_mention" },
+                            ) { item ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -866,7 +899,7 @@ fun ConversationScreen(
                                             when (item) {
                                                 is MentionSuggestion.WorkspaceFile -> {
                                                     draftText = draftText.replace(
-                                                        Regex("@[^\\s@]*$"),
+                                                        MENTION_TAIL_REGEX,
                                                         "@${item.path} ",
                                                     )
                                                     if (item.path !in attachedFiles) {
@@ -875,7 +908,7 @@ fun ConversationScreen(
                                                 }
                                                 is MentionSuggestion.AgentTarget -> {
                                                     draftText = draftText.replace(
-                                                        Regex("@[^\\s@]*$"),
+                                                        MENTION_TAIL_REGEX,
                                                         "${item.target.insert} ",
                                                     )
                                                 }
@@ -946,10 +979,6 @@ fun ConversationScreen(
                         )
                     }
                 } else {
-                    val (primaryOptions, extraOptions) = remember(timeline?.options) {
-                        partitionConfigOptions(timeline?.options.orEmpty())
-                    }
-
                     Surface(
                         color = c.composerCard,
                         shape = RoundedCornerShape(18.dp),
@@ -975,7 +1004,7 @@ fun ConversationScreen(
                                     attachedImages.forEach { img ->
                                         Box(modifier = Modifier.size(54.dp)) {
                                             Image(
-                                                bitmap = img.preview.asImageBitmap(),
+                                                bitmap = img.preview,
                                                 contentDescription = "Attached image",
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier
@@ -1316,13 +1345,10 @@ fun ConversationScreen(
                         }
                     }
 
-                    // Bottom status bar below composer (host + folder on left, quota ring + context pie on right)
+                    // Bottom status bar below composer (context pie + quota bars)
                     ComposerUsageBar(
                         usage = timeline?.usage,
                         agent = agent,
-                        hostName = hostDisplayName,
-                        isHostOnline = isHostOnline,
-                        folderName = folderDisplayName ?: "Quick chat",
                         onOpenDetails = { showUsageDetailsSheet = true },
                     )
                 }
@@ -1352,7 +1378,7 @@ fun ConversationScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 if (timeline?.hasMore == true) {
-                    item(key = "load_older") {
+                    item(key = "load_older", contentType = "load_older") {
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                             VerreButton(
                                 text = "Load earlier messages",
@@ -1364,7 +1390,16 @@ fun ConversationScreen(
                     }
                 }
 
-                items(blocks, key = { it.key }) { block ->
+                items(
+                    items = blocks,
+                    key = { it.key },
+                    contentType = { block ->
+                        when (block) {
+                            is TimelineBlock.WorkGroup -> "work_group"
+                            is TimelineBlock.Single -> block.item.kind::class.simpleName
+                        }
+                    },
+                ) { block ->
                     when (block) {
                         is TimelineBlock.WorkGroup -> {
                             WorkGroupRow(
@@ -1372,13 +1407,7 @@ fun ConversationScreen(
                                 cwd = thread?.cwd,
                                 onOpenChildThread = onOpenThread,
                                 onOpenLink = handleOpenLink,
-                                onPreviewFile = { relPath ->
-                                    activeFileLink = MdLinkTarget.File(
-                                        path = relPath,
-                                        line = null,
-                                        label = relPath,
-                                    )
-                                },
+                                onPreviewFile = handlePreviewFile,
                             )
                         }
                         is TimelineBlock.Single -> {
@@ -1386,32 +1415,9 @@ fun ConversationScreen(
                                 item = block.item,
                                 copyText = block.copyText,
                                 onOpenLink = handleOpenLink,
-                                onForkTurn = if (agent?.forkAtTurn == true && !isRunning && block.item.turnId != null) {
-                                    {
-                                        scope.launch {
-                                            sessionManager.forkThread(threadId, block.item.turnId)
-                                                .onSuccess { forked -> onOpenThread(forked.id) }
-                                        }
-                                    }
-                                } else if (agent?.forkWhole == true && !isRunning) {
-                                    {
-                                        scope.launch {
-                                            sessionManager.forkThread(threadId)
-                                                .onSuccess { forked -> onOpenThread(forked.id) }
-                                        }
-                                    }
-                                } else {
-                                    null
-                                },
-                                onRespondPermission = { reqId, optId ->
-                                    scope.launch { sessionManager.respondPermission(threadId, reqId, optId) }
-                                },
-                                onRespondQuestions = { reqId, answers ->
-                                    scope.launch { sessionManager.respondQuestions(threadId, reqId, answers) }
-                                },
-                                onCancelRequest = { reqId ->
-                                    scope.launch { sessionManager.cancelRequest(threadId, reqId) }
-                                },
+                                onRespondPermission = handleRespondPermission,
+                                onRespondQuestions = handleRespondQuestions,
+                                onCancelRequest = handleCancelRequest,
                             )
                         }
                     }
@@ -1461,7 +1467,11 @@ fun ConversationScreen(
                     contentPadding = PaddingValues(vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    items(rawEntries) { entry ->
+                    itemsIndexed(
+                        items = rawEntries,
+                        key = { idx, entry -> "${idx}_${entry.direction}_${entry.text.hashCode()}" },
+                        contentType = { _, _ -> "raw_entry" },
+                    ) { _, entry ->
                         Text(
                             text = "[${entry.direction}] ${entry.text}",
                             style = VerreType.monoSmall,
@@ -1474,9 +1484,6 @@ fun ConversationScreen(
     }
 
     if (showExtraOptionsSheet) {
-        val (_, extraOptions) = remember(timeline?.options) {
-            partitionConfigOptions(timeline?.options.orEmpty())
-        }
         VerreBottomSheet(onDismissRequest = { showExtraOptionsSheet = false }) {
             Column(
                 modifier = Modifier
@@ -1538,14 +1545,14 @@ fun ConversationScreen(
 }
 
 private fun reasoningPreviewLine(text: String, streaming: Boolean): String {
-    val flat = text.replace("**", "").replace(Regex("\\s+"), " ").trim()
+    val flat = text.replace("**", "").replace(REASONING_WHITESPACE_REGEX, " ").trim()
     if (!streaming) return flat.take(120)
-    val heading = Regex("^[ \\t]*\\*\\*(.+?)\\*\\*[ \\t]*$", RegexOption.MULTILINE)
+    val heading = REASONING_HEADING_REGEX
         .findAll(text)
         .lastOrNull()
         ?.groupValues
         ?.getOrNull(1)
-    if (!heading.isNullOrBlank()) return heading.replace(Regex("\\s+"), " ").trim()
+    if (!heading.isNullOrBlank()) return heading.replace(REASONING_WHITESPACE_REGEX, " ").trim()
     return flat.takeLast(120).trim()
 }
 
@@ -1574,11 +1581,13 @@ private fun WorkGroupRow(
         return
     }
 
-    val active = steps.any { item ->
-        when (val k = item.kind) {
-            is FfiItemKind.Reasoning -> k.streaming
-            is FfiItemKind.ToolCall -> k.tool.status == "in_progress" || k.tool.status == "pending"
-            else -> false
+    val active = remember(steps) {
+        steps.any { item ->
+            when (val k = item.kind) {
+                is FfiItemKind.Reasoning -> k.streaming
+                is FfiItemKind.ToolCall -> k.tool.status == "in_progress" || k.tool.status == "pending"
+                else -> false
+            }
         }
     }
     var expanded by remember(steps.first().id) { mutableStateOf(false) }
@@ -1850,24 +1859,7 @@ private fun ToolStepRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            if (toolDiffStats.total > 0) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (toolDiffStats.adds > 0) {
-                        Text(
-                            text = "+${toolDiffStats.adds}",
-                            style = VerreType.monoSmall.tabular,
-                            color = c.diffAddText,
-                        )
-                    }
-                    if (toolDiffStats.dels > 0) {
-                        Text(
-                            text = "-${toolDiffStats.dels}",
-                            style = VerreType.monoSmall.tabular,
-                            color = c.diffDelText,
-                        )
-                    }
-                }
-            }
+            DiffStatsBadges(adds = toolDiffStats.adds, dels = toolDiffStats.dels)
         }
 
         AnimatedVisibility(visible = expanded) {
@@ -1914,17 +1906,11 @@ private fun ToolStepRow(
                             )
                         }
                         "image" -> {
-                            val bmp = remember(block.imageBase64) {
-                                block.imageBase64?.let { b64 ->
-                                    runCatching {
-                                        val bytes = Base64.decode(b64, Base64.DEFAULT)
-                                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                                    }.getOrNull()
-                                }
-                            }
-                            if (bmp != null) {
+                            val b64 = block.imageBase64
+                            val imageBitmap = if (b64 != null) rememberDecodedBase64Image(b64) else null
+                            if (imageBitmap != null) {
                                 Image(
-                                    bitmap = bmp.asImageBitmap(),
+                                    bitmap = imageBitmap,
                                     contentDescription = "Tool output image",
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1968,7 +1954,6 @@ private fun SingleTimelineItem(
     item: FfiTimelineItem,
     copyText: String?,
     onOpenLink: (MdLinkTarget) -> Unit,
-    onForkTurn: (() -> Unit)?,
     onRespondPermission: (String, String) -> Unit,
     onRespondQuestions: (String, Map<String, List<String>>) -> Unit,
     onCancelRequest: (String) -> Unit,
@@ -2015,7 +2000,11 @@ private fun SingleTimelineItem(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    VerreMarkdown(text = kind.text, onOpenLink = onOpenLink)
+                    VerreMarkdown(
+                        text = kind.text,
+                        streaming = kind.streaming,
+                        onOpenLink = onOpenLink,
+                    )
                     if (kind.streaming) {
                         Box(
                             modifier = Modifier
@@ -2115,62 +2104,39 @@ private fun SingleTimelineItem(
         }
 
         is FfiItemKind.TurnEnd -> {
-            val clipboard = LocalClipboardManager.current
-            var copied by remember { mutableStateOf(false) }
-            LaunchedEffect(copied) {
-                if (copied) {
-                    delay(1400)
-                    copied = false
-                }
-            }
-            val meta = buildList {
-                kind.durationMs?.let { ms ->
-                    val totalSecs = (ms.toDouble() / 1000.0).roundToInt()
-                    val formatted = when {
-                        totalSecs >= 60 -> "${totalSecs / 60}m ${totalSecs % 60}s"
-                        totalSecs >= 10 -> "${totalSecs}s"
-                        else -> "${"%.1f".format(ms.toDouble() / 1000.0)}s"
+            val (copied, copyAction) = rememberCopyAction(resetMs = 1400L)
+            val meta = remember(kind.durationMs, kind.stopReason) {
+                buildList {
+                    kind.durationMs?.let { ms ->
+                        val totalSecs = (ms.toDouble() / 1000.0).roundToInt()
+                        val formatted = when {
+                            totalSecs >= 60 -> "${totalSecs / 60}m ${totalSecs % 60}s"
+                            totalSecs >= 10 -> "${totalSecs}s"
+                            else -> "${"%.1f".format(ms.toDouble() / 1000.0)}s"
+                        }
+                        add(formatted)
                     }
-                    add(formatted)
-                }
-                if (kind.stopReason != "end_turn") add(kind.stopReason)
-            }.joinToString(" · ")
+                    if (kind.stopReason != "end_turn") add(kind.stopReason)
+                }.joinToString(" · ")
+            }
 
             if (meta.isNotEmpty() || !copyText.isNullOrBlank()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     if (!copyText.isNullOrBlank()) {
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .clickable {
-                                    clipboard.setText(AnnotatedString(copyText))
-                                    copied = true
-                                }
+                                .clickable { copyAction(copyText) }
                                 .padding(3.dp),
                         ) {
                             Icon(
                                 imageVector = if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
                                 contentDescription = "Copy reply",
                                 tint = if (copied) c.online else c.faint,
-                                modifier = Modifier.size(15.dp),
-                            )
-                        }
-                    }
-                    if (onForkTurn != null) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable(onClick = onForkTurn)
-                                .padding(3.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.CallSplit,
-                                contentDescription = "Fork from here",
-                                tint = c.faint,
                                 modifier = Modifier.size(15.dp),
                             )
                         }

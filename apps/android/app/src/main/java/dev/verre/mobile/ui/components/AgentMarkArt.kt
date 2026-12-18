@@ -6,7 +6,7 @@ import java.util.Locale
 
 object AgentMarkArt {
     /** 按 harness 名称查找对应的矢量标志定义。 */
-    fun of(harness: String): MarkArt? = when (harness) {
+    private fun of(harness: String): MarkArt? = when (harness) {
         "agoragentic" -> agoragentic
         "amp" -> amp
         "antigravity" -> antigravity
@@ -182,62 +182,6 @@ object AgentMarkArt {
         }
         return null
     }
-
-    /** 桌面端按顺序排列的全部支持标志的 harness 列表。 */
-    val harnesses: List<String> = listOf(
-        "claude-code",
-        "cline",
-        "codex",
-        "copilot",
-        "opencode",
-        "pi",
-        "auggie",
-        "codebuddy",
-        "deepagents",
-        "dimcode",
-        "dirac",
-        "glm",
-        "nova",
-        "qoder",
-        "qoder-cn",
-        "qwen",
-        "sigit",
-        "agoragentic",
-        "autohand",
-        "bob",
-        "minimax",
-        "cursor",
-        "kimi",
-        "amp",
-        "goose",
-        "grok",
-        "kilo",
-        "harn",
-        "kimchi",
-        "droid",
-        "gemini",
-        "omp",
-        "hermes",
-        "muse",
-        "codewhale",
-        "deepseek",
-        "antigravity",
-        "devin",
-        "cortex-code",
-        "corust-agent",
-        "crow-cli",
-        "junie",
-        "mistral-vibe",
-        "poolside",
-        "stakpak",
-        "vtcode",
-        "fast-agent",
-        "minion",
-        "zcode",
-        "kiro",
-        "trae",
-        "fake-agent",
-    )
 
     private val agoragentic: MarkArt by lazy {
         val p0 = "M6.72 0H21.28A6.72 6.72 0 0 1 28 6.72V21.28A6.72 6.72 0 0 1 21.28 28H6.72A6.72 6.72 0 0 1 0 21.28V6.72A6.72 6.72 0 0 1 6.72 0Z"

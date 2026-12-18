@@ -234,7 +234,7 @@ fun SettingsScreen(
                     )
                 },
             ) {
-                val installed = uiState.agents.filter { it.installed }
+                val installed = remember(uiState.agents) { uiState.agents.filter { it.installed } }
                 if (installed.isEmpty()) {
                     Text(
                         text = "No installed agents reported by host.",

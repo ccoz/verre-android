@@ -16,14 +16,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Computer
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -170,23 +164,6 @@ fun VerreBrandMark(
 }
 
 /**
- * Sky-blue rounded folder icon matching the reference macOS/iOS project & breadcrumb folder glyph.
- */
-@Composable
-fun VerreFolderIcon(
-    size: Dp = 22.dp,
-    tint: Color = VerrePalette.colors.folderBlue,
-    modifier: Modifier = Modifier,
-) {
-    Icon(
-        imageVector = Icons.Default.Folder,
-        contentDescription = null,
-        tint = tint,
-        modifier = modifier.size(size),
-    )
-}
-
-/**
  * Crisp split-pane sidebar/drawer icon (rounded square with vertical divider) matching the
  * conversation top-right changes drawer button.
  */
@@ -220,42 +197,10 @@ fun VerreDrawerIcon(
 }
 
 /**
- * Host platform badge with a tiny live status dot overlay for the composer footer bar.
- */
-@Composable
-fun VerreHostBadge(
-    isOnline: Boolean,
-    size: Dp = 16.dp,
-    modifier: Modifier = Modifier,
-) {
-    val c = VerrePalette.colors
-    Box(modifier = modifier.size(size + 3.dp)) {
-        Icon(
-            imageVector = Icons.Default.Computer,
-            contentDescription = null,
-            tint = c.ink2,
-            modifier = Modifier
-                .size(size)
-                .align(Alignment.CenterStart),
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .size(7.dp)
-                .clip(CircleShape)
-                .background(c.canvas)
-                .padding(1.dp)
-                .clip(CircleShape)
-                .background(if (isOnline) c.online else c.faint),
-        )
-    }
-}
-
-/**
  * Normalizes compact SVG elliptical arc flags (`00`, `01`, `10`, `11` directly followed by
  * coordinates) so AndroidX [PathParser] can parse all bundled vector marks without error.
  */
-internal fun normalizeSvgArcFlags(d: String): String {
+private fun normalizeSvgArcFlags(d: String): String {
     if (!d.contains('a') && !d.contains('A')) return d
     val out = StringBuilder(d.length + 24)
     val n = d.length

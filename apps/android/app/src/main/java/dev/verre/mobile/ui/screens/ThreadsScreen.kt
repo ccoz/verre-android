@@ -62,7 +62,6 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -80,7 +79,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -127,10 +125,9 @@ import dev.verre.mobile.ui.theme.VerreType
 import dev.verre.mobile.ui.theme.tabular
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 private data class ProjectRowSummary(
     val project: FfiProject,
@@ -464,12 +461,17 @@ fun ThreadsScreen(
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        items(searchHits, key = { it.thread.id }) { hit ->
+                        items(
+                            items = searchHits,
+                            key = { it.thread.id },
+                            contentType = { "search_hit" },
+                        ) { hit ->
+                            val cleanSnippet = remember(hit.snippet) {
+                                hit.snippet.replace("<mark>", "").replace("</mark>", "")
+                            }
                             MinimalThreadRow(
                                 thread = hit.thread,
-                                snippetOverride = hit.snippet
-                                    .replace("<mark>", "")
-                                    .replace("</mark>", ""),
+                                snippetOverride = cleanSnippet,
                                 onClick = { onOpenThread(hit.thread.id) },
                                 onTogglePin = {
                                     scope.launch {
@@ -523,10 +525,14 @@ fun ThreadsScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         if (pinnedThreads.isNotEmpty()) {
-                            item(key = "proj_hdr_pinned") {
+                            item(key = "proj_hdr_pinned", contentType = "section_header") {
                                 SectionHeaderRow(title = "Pinned", count = pinnedThreads.size)
                             }
-                            items(pinnedThreads, key = { it.id }) { thread ->
+                            items(
+                                items = pinnedThreads,
+                                key = { it.id },
+                                contentType = { "minimal_thread" },
+                            ) { thread ->
                                 MinimalThreadRow(
                                     thread = thread,
                                     snippetOverride = null,
@@ -544,7 +550,7 @@ fun ThreadsScreen(
                                 )
                             }
                             if (recentThreads.isNotEmpty()) {
-                                item(key = "proj_hdr_recent") {
+                                item(key = "proj_hdr_recent", contentType = "section_header") {
                                     SectionHeaderRow(
                                         title = "Recent",
                                         count = recentThreads.size,
@@ -553,7 +559,11 @@ fun ThreadsScreen(
                                 }
                             }
                         }
-                        items(recentThreads, key = { it.id }) { thread ->
+                        items(
+                            items = recentThreads,
+                            key = { it.id },
+                            contentType = { "minimal_thread" },
+                        ) { thread ->
                             MinimalThreadRow(
                                 thread = thread,
                                 snippetOverride = null,
@@ -615,27 +625,31 @@ fun ThreadsScreen(
                 ) {
                     // Active section (running / awaiting input / failed threads) — matches Desktop's top "Active" list
                     if (activeThreads.isNotEmpty()) {
-                        item(key = "hdr_active") {
+                        item(key = "hdr_active", contentType = "section_header") {
                             SectionHeaderRow(
                                 title = "Active",
                                 count = activeThreads.size,
                             )
                         }
-                        items(activeThreads, key = { "active:${it.id}" }) { item ->
+                        items(
+                            items = activeThreads,
+                            key = { "active:${it.id}" },
+                            contentType = { "active_thread" },
+                        ) { item ->
                             ActiveThreadRow(
                                 thread = item,
                                 projectName = item.cwd?.let { projectNameByPath[it] },
                                 onClick = { onOpenThread(item.id) },
                             )
                         }
-                        item(key = "sp_active") {
+                        item(key = "sp_active", contentType = "spacer") {
                             Spacer(Modifier.height(10.dp))
                         }
                     }
 
                     // Projects section — collapsible project groups with Verre ProjectMonogram + inline threads
                     if (projectSummaries.isNotEmpty()) {
-                        item(key = "hdr_projects") {
+                        item(key = "hdr_projects", contentType = "section_header") {
                             SectionHeaderRow(
                                 title = "Projects",
                                 count = projectSummaries.size,
@@ -725,7 +739,7 @@ fun ThreadsScreen(
                                 projIndex >= 3
                             val isCollapsed = collapsedProjects[projPath] ?: defaultCollapsed
 
-                            item(key = "proj_hdr:$projPath") {
+                            item(key = "proj_hdr:$projPath", contentType = "project_header") {
                                 ProjectGroupHeaderRow(
                                     summary = summary,
                                     collapsed = isCollapsed,
@@ -754,7 +768,7 @@ fun ThreadsScreen(
                                 val remaining = (summary.threads.size - shownThreads.size).coerceAtLeast(0)
 
                                 if (shownThreads.isEmpty()) {
-                                    item(key = "proj_empty:$projPath") {
+                                    item(key = "proj_empty:$projPath", contentType = "project_empty") {
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -774,7 +788,11 @@ fun ThreadsScreen(
                                         }
                                     }
                                 } else {
-                                    items(shownThreads, key = { "proj_thread:$projPath:${it.id}" }) { thread ->
+                                    items(
+                                        items = shownThreads,
+                                        key = { "proj_thread:$projPath:${it.id}" },
+                                        contentType = { "sidebar_thread" },
+                                    ) { thread ->
                                         SidebarThreadRow(
                                             thread = thread,
                                             indented = true,
@@ -792,7 +810,7 @@ fun ThreadsScreen(
                                         )
                                     }
                                     if (remaining > 0) {
-                                        item(key = "proj_more:$projPath") {
+                                        item(key = "proj_more:$projPath", contentType = "load_more") {
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -826,7 +844,7 @@ fun ThreadsScreen(
 
                     // Quick Chats / Unassigned conversations section below projects
                     if (quickChatThreads.isNotEmpty() || uiState.connectionState is FfiConnectionState.Connected) {
-                        item(key = "hdr_quick") {
+                        item(key = "hdr_quick", contentType = "section_header") {
                             SectionHeaderRow(
                                 title = "Quick chats",
                                 count = quickChatThreads.size,
@@ -850,7 +868,11 @@ fun ThreadsScreen(
                                 },
                             )
                         }
-                        items(quickChatThreads, key = { "quick:${it.id}" }) { thread ->
+                        items(
+                            items = quickChatThreads,
+                            key = { "quick:${it.id}" },
+                            contentType = { "sidebar_thread" },
+                        ) { thread ->
                             SidebarThreadRow(
                                 thread = thread,
                                 indented = false,
@@ -889,8 +911,9 @@ fun ThreadsScreen(
     }
 
     if (showNewThreadSheet) {
+        val installedAgents = remember(uiState.agents) { uiState.agents.filter { it.installed } }
         NewThreadSheet(
-            agents = uiState.agents.filter { it.installed },
+            agents = installedAgents,
             projects = visibleProjects,
             initialProjectPath = newThreadInitialPath ?: selectedProjectPath,
             canManageHost = uiState.appInfo?.manageHost == true,
@@ -1254,45 +1277,79 @@ private fun ProjectGroupHeaderRow(
             )
         }
 
-        VerreDropdownMenu(
-            expanded = menuExpanded,
-            onDismissRequest = { menuExpanded = false },
-        ) {
-            VerreMenuItem(
-                text = "New conversation",
-                icon = Icons.Default.Add,
-                onClick = {
-                    menuExpanded = false
-                    onNewThread()
-                },
-            )
-            VerreMenuItem(
-                text = "Open project",
-                icon = Icons.Default.FolderOpen,
-                onClick = {
-                    menuExpanded = false
-                    onOpenProject()
-                },
-            )
-            VerreMenuItem(
-                text = if (summary.project.pinned) "Unpin" else "Pin",
-                icon = Icons.Default.PushPin,
-                onClick = {
-                    menuExpanded = false
-                    onTogglePin()
-                },
-            )
-            VerreMenuDivider()
-            VerreMenuItem(
-                text = "Remove",
-                icon = Icons.Outlined.DeleteOutline,
-                destructive = true,
-                onClick = {
-                    menuExpanded = false
-                    onRequestDelete()
-                },
-            )
+        if (menuExpanded) {
+            VerreDropdownMenu(
+                expanded = true,
+                onDismissRequest = { menuExpanded = false },
+            ) {
+                VerreMenuItem(
+                    text = "New conversation",
+                    icon = Icons.Default.Add,
+                    onClick = {
+                        menuExpanded = false
+                        onNewThread()
+                    },
+                )
+                VerreMenuItem(
+                    text = "Open project",
+                    icon = Icons.Default.FolderOpen,
+                    onClick = {
+                        menuExpanded = false
+                        onOpenProject()
+                    },
+                )
+                VerreMenuItem(
+                    text = if (summary.project.pinned) "Unpin" else "Pin",
+                    icon = Icons.Default.PushPin,
+                    onClick = {
+                        menuExpanded = false
+                        onTogglePin()
+                    },
+                )
+                VerreMenuDivider()
+                VerreMenuItem(
+                    text = "Remove",
+                    icon = Icons.Outlined.DeleteOutline,
+                    destructive = true,
+                    onClick = {
+                        menuExpanded = false
+                        onRequestDelete()
+                    },
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun ThreadRowContextMenu(
+    pinned: Boolean,
+    onDismiss: () -> Unit,
+    onTogglePin: () -> Unit,
+    onArchive: () -> Unit,
+) {
+    VerreDropdownMenu(
+        expanded = true,
+        onDismissRequest = onDismiss,
+    ) {
+        VerreMenuItem(
+            text = if (pinned) "Unpin" else "Pin",
+            icon = Icons.Default.PushPin,
+            onClick = {
+                onDismiss()
+                onTogglePin()
+            },
+        )
+        VerreMenuDivider()
+        VerreMenuItem(
+            text = "Archive",
+            icon = Icons.Default.Archive,
+            muted = true,
+            onClick = {
+                onDismiss()
+                onArchive()
+            },
+        )
     }
 }
 
@@ -1401,7 +1458,7 @@ private fun SidebarThreadRow(
                 }
                 else -> {
                     Text(
-                        text = formatSmartTime(thread.updatedAt),
+                        text = remember(thread.updatedAt) { formatSmartTime(thread.updatedAt) },
                         style = VerreType.caption.tabular,
                         color = c.faint,
                     )
@@ -1409,27 +1466,12 @@ private fun SidebarThreadRow(
             }
         }
 
-        VerreDropdownMenu(
-            expanded = menuExpanded,
-            onDismissRequest = { menuExpanded = false },
-        ) {
-            VerreMenuItem(
-                text = if (thread.pinned) "Unpin" else "Pin",
-                icon = Icons.Default.PushPin,
-                onClick = {
-                    menuExpanded = false
-                    onTogglePin()
-                },
-            )
-            VerreMenuDivider()
-            VerreMenuItem(
-                text = "Archive",
-                icon = Icons.Default.Archive,
-                muted = true,
-                onClick = {
-                    menuExpanded = false
-                    onArchive()
-                },
+        if (menuExpanded) {
+            ThreadRowContextMenu(
+                pinned = thread.pinned,
+                onDismiss = { menuExpanded = false },
+                onTogglePin = onTogglePin,
+                onArchive = onArchive,
             )
         }
     }
@@ -1559,7 +1601,7 @@ private fun MinimalThreadRow(
                     )
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        text = formatSmartTime(thread.updatedAt),
+                        text = remember(thread.updatedAt) { formatSmartTime(thread.updatedAt) },
                         style = VerreType.facts.tabular,
                         color = c.faint,
                     )
@@ -1594,27 +1636,12 @@ private fun MinimalThreadRow(
             }
         }
 
-        VerreDropdownMenu(
-            expanded = menuExpanded,
-            onDismissRequest = { menuExpanded = false },
-        ) {
-            VerreMenuItem(
-                text = if (thread.pinned) "Unpin" else "Pin",
-                icon = Icons.Default.PushPin,
-                onClick = {
-                    menuExpanded = false
-                    onTogglePin()
-                },
-            )
-            VerreMenuDivider()
-            VerreMenuItem(
-                text = "Archive",
-                icon = Icons.Default.Archive,
-                muted = true,
-                onClick = {
-                    menuExpanded = false
-                    onArchive()
-                },
+        if (menuExpanded) {
+            ThreadRowContextMenu(
+                pinned = thread.pinned,
+                onDismiss = { menuExpanded = false },
+                onTogglePin = onTogglePin,
+                onArchive = onArchive,
             )
         }
     }
@@ -2076,7 +2103,11 @@ private fun HostFolderPickerSheet(
                         LazyColumn(
                             contentPadding = PaddingValues(vertical = 4.dp),
                         ) {
-                            items(listing!!.entries, key = { it.path }) { entry ->
+                            items(
+                                items = listing!!.entries,
+                                key = { it.path },
+                                contentType = { if (it.isDir) "dir_entry" else "file_entry" },
+                            ) { entry ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -2167,12 +2198,7 @@ private fun HostFolderPickerSheet(
     }
 }
 
-internal fun optionSlotRank(category: FfiConfigCategory): Int = when (category) {
-    FfiConfigCategory.MODEL -> 0
-    FfiConfigCategory.THOUGHT_LEVEL -> 1
-    FfiConfigCategory.MODE -> 2
-    FfiConfigCategory.OTHER -> 3
-}
+private val SMART_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("MM/dd")
 
 private fun formatSmartTime(timestampMs: Long): String {
     val diffMs = (System.currentTimeMillis() - timestampMs).coerceAtLeast(0L)
@@ -2183,5 +2209,5 @@ private fun formatSmartTime(timestampMs: Long): String {
     if (hours < 24L) return "${hours}h"
     val days = hours / 24L
     if (days < 30L) return "${days}d"
-    return SimpleDateFormat("MM/dd", Locale.getDefault()).format(Date(timestampMs))
+    return Instant.ofEpochMilli(timestampMs).atZone(ZoneId.systemDefault()).format(SMART_DATE_FORMATTER)
 }

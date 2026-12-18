@@ -10,15 +10,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -33,12 +30,10 @@ import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,11 +41,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,17 +61,16 @@ import dev.verre.mobile.ffi.FfiConfigOption
 import dev.verre.mobile.ui.theme.VerrePalette
 import dev.verre.mobile.ui.theme.VerreType
 import dev.verre.mobile.ui.theme.tabular
-import kotlinx.coroutines.delay
 
-enum class DiffLineKind { ADD, DEL, CTX, HUNK }
+private enum class DiffLineKind { ADD, DEL, CTX, HUNK }
 
-data class DiffLine(val kind: DiffLineKind, val text: String)
+private data class DiffLine(val kind: DiffLineKind, val text: String)
 
 data class DiffStats(val adds: Int, val dels: Int) {
     val total: Int get() = adds + dels
 }
 
-fun buildDiffLines(
+private fun buildDiffLines(
     unifiedDiff: String?,
     oldText: String?,
     newText: String?,
@@ -186,22 +183,107 @@ private fun collapseDiffContext(lines: List<DiffLine>, contextRadius: Int): List
     return out
 }
 
+/**
+ * Fast diff line-count calculation without allocating full [DiffLine] lists or 2D LCS tables.
+ */
 fun computeDiffStats(
     unifiedDiff: String?,
     oldText: String?,
     newText: String?,
 ): DiffStats {
-    val lines = buildDiffLines(unifiedDiff, oldText, newText)
-    var adds = 0
-    var dels = 0
-    for (line in lines) {
-        when (line.kind) {
-            DiffLineKind.ADD -> adds++
-            DiffLineKind.DEL -> dels++
-            else -> Unit
+    if (!unifiedDiff.isNullOrBlank()) {
+        var adds = 0
+        var dels = 0
+        for (line in unifiedDiff.lineSequence()) {
+            when {
+                line.startsWith("+++ ") || line.startsWith("--- ") ||
+                    line.startsWith("diff --git ") || line.startsWith("index ") -> continue
+                line.startsWith("+") -> adds++
+                line.startsWith("-") -> dels++
+            }
+        }
+        return DiffStats(adds, dels)
+    }
+    if (oldText == null && newText == null) return DiffStats(0, 0)
+    val a = if (oldText.isNullOrEmpty()) emptyList() else oldText.lines()
+    val b = if (newText.isNullOrEmpty()) emptyList() else newText.lines()
+    if (a.isEmpty()) return DiffStats(b.size, 0)
+    if (b.isEmpty()) return DiffStats(0, a.size)
+    if (a.size * b.size > 160_000) return DiffStats(b.size, a.size)
+
+    var prefix = 0
+    val minLen = minOf(a.size, b.size)
+    while (prefix < minLen && a[prefix] == b[prefix]) prefix++
+    var suffix = 0
+    while (suffix < minLen - prefix && a[a.size - 1 - suffix] == b[b.size - 1 - suffix]) suffix++
+
+    val n = a.size - prefix - suffix
+    val m = b.size - prefix - suffix
+    if (n == 0) return DiffStats(m, 0)
+    if (m == 0) return DiffStats(0, n)
+
+    // O(min(n, m)) space two-row LCS length.
+    var prev = IntArray(m + 1)
+    var curr = IntArray(m + 1)
+    for (i in n - 1 downTo 0) {
+        val ai = a[prefix + i]
+        for (j in m - 1 downTo 0) {
+            curr[j] = if (ai == b[prefix + j]) {
+                prev[j + 1] + 1
+            } else {
+                maxOf(prev[j], curr[j + 1])
+            }
+        }
+        val tmp = prev
+        prev = curr
+        curr = tmp
+    }
+    val lcs = prev[0]
+    return DiffStats(adds = m - lcs, dels = n - lcs)
+}
+
+@Composable
+fun DiffStatsBadges(
+    adds: Int,
+    dels: Int,
+    modifier: Modifier = Modifier,
+) {
+    if (adds <= 0 && dels <= 0) return
+    val c = VerrePalette.colors
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (adds > 0) {
+            Text(
+                text = "+$adds",
+                style = VerreType.monoSmall.tabular,
+                color = c.diffAddText,
+            )
+        }
+        if (dels > 0) {
+            Text(
+                text = "-$dels",
+                style = VerreType.monoSmall.tabular,
+                color = c.diffDelText,
+            )
         }
     }
-    return DiffStats(adds, dels)
+}
+
+@Composable
+fun rememberStyledFilePath(path: String): AnnotatedString {
+    val c = VerrePalette.colors
+    return remember(path, c) {
+        val (dir, name) = splitDirAndName(path)
+        buildAnnotatedString {
+            if (dir.isNotEmpty()) {
+                withStyle(SpanStyle(color = c.faint)) { append(dir) }
+            }
+            withStyle(SpanStyle(color = c.ink, fontWeight = FontWeight.Medium)) { append(name) }
+        }
+    }
 }
 
 fun stripCwdPrefix(path: String, cwd: String?): String {
@@ -250,15 +332,7 @@ fun VerreDiffBlock(
     modifier: Modifier = Modifier,
 ) {
     val c = VerrePalette.colors
-    val clipboard = LocalClipboardManager.current
-    var copied by remember { mutableStateOf(false) }
-
-    LaunchedEffect(copied) {
-        if (copied) {
-            delay(1300)
-            copied = false
-        }
-    }
+    val (copied, copyText) = rememberCopyAction(resetMs = 1300L)
 
     val lines = remember(unifiedDiff, oldText, newText) {
         buildDiffLines(unifiedDiff, oldText, newText)
@@ -279,7 +353,7 @@ fun VerreDiffBlock(
             .border(0.5.dp, c.lineSubtle, RoundedCornerShape(11.dp)),
     ) {
         if (showHeader && !relPath.isNullOrBlank()) {
-            val (dir, name) = remember(relPath) { splitDirAndName(relPath) }
+            val styledPath = rememberStyledFilePath(relPath)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -289,31 +363,13 @@ fun VerreDiffBlock(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = buildAnnotatedString {
-                        if (dir.isNotEmpty()) {
-                            withStyle(SpanStyle(color = c.faint)) { append(dir) }
-                        }
-                        withStyle(SpanStyle(color = c.ink, fontWeight = FontWeight.Medium)) { append(name) }
-                    },
+                    text = styledPath,
                     style = VerreType.monoSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                if (stats.adds > 0) {
-                    Text(
-                        text = "+${stats.adds}",
-                        style = VerreType.monoSmall.tabular,
-                        color = c.diffAddText,
-                    )
-                }
-                if (stats.dels > 0) {
-                    Text(
-                        text = "-${stats.dels}",
-                        style = VerreType.monoSmall.tabular,
-                        color = c.diffDelText,
-                    )
-                }
+                DiffStatsBadges(adds = stats.adds, dels = stats.dels)
                 if (onPreviewFile != null) {
                     Box(
                         modifier = Modifier
@@ -332,10 +388,7 @@ fun VerreDiffBlock(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(5.dp))
-                        .clickable {
-                            clipboard.setText(AnnotatedString(relPath))
-                            copied = true
-                        }
+                        .clickable { copyText(relPath) }
                         .padding(3.dp),
                 ) {
                     Icon(
@@ -367,6 +420,35 @@ fun VerreDiffBlock(
             )
         } else {
             val cappedLines = remember(lines) { lines.take(400) }
+            val diffAnnotated = remember(cappedLines, c) {
+                val addStyle = SpanStyle(color = c.diffAddText)
+                val delStyle = SpanStyle(color = c.diffDelText)
+                val hunkStyle = SpanStyle(color = c.control)
+                val ctxStyle = SpanStyle(color = c.ink2)
+                buildAnnotatedString {
+                    cappedLines.forEachIndexed { idx, line ->
+                        if (idx > 0) append('\n')
+                        val prefix = when (line.kind) {
+                            DiffLineKind.ADD -> "+ "
+                            DiffLineKind.DEL -> "- "
+                            DiffLineKind.HUNK -> ""
+                            DiffLineKind.CTX -> "  "
+                        }
+                        val style = when (line.kind) {
+                            DiffLineKind.ADD -> addStyle
+                            DiffLineKind.DEL -> delStyle
+                            DiffLineKind.HUNK -> hunkStyle
+                            DiffLineKind.CTX -> ctxStyle
+                        }
+                        withStyle(style) {
+                            append(prefix)
+                            append(line.text)
+                        }
+                    }
+                }
+            }
+            var textLayout by remember(diffAnnotated) { mutableStateOf<TextLayoutResult?>(null) }
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -375,35 +457,37 @@ fun VerreDiffBlock(
                     .horizontalScroll(rememberScrollState())
                     .padding(vertical = 4.dp),
             ) {
-                cappedLines.forEach { line ->
-                    val bg = when (line.kind) {
-                        DiffLineKind.ADD -> c.diffAddBg
-                        DiffLineKind.DEL -> c.diffDelBg
-                        DiffLineKind.HUNK -> c.controlTint.copy(alpha = 0.55f)
-                        DiffLineKind.CTX -> Color.Transparent
-                    }
-                    val fg = when (line.kind) {
-                        DiffLineKind.ADD -> c.diffAddText
-                        DiffLineKind.DEL -> c.diffDelText
-                        DiffLineKind.HUNK -> c.control
-                        DiffLineKind.CTX -> c.ink2
-                    }
-                    val prefix = when (line.kind) {
-                        DiffLineKind.ADD -> "+ "
-                        DiffLineKind.DEL -> "- "
-                        DiffLineKind.HUNK -> ""
-                        DiffLineKind.CTX -> "  "
-                    }
-                    Text(
-                        text = prefix + line.text,
-                        style = VerreType.monoSmall,
-                        color = fg,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(bg)
-                            .padding(horizontal = 10.dp, vertical = 1.dp),
-                    )
-                }
+                Text(
+                    text = diffAnnotated,
+                    style = VerreType.monoSmall,
+                    softWrap = false,
+                    onTextLayout = { textLayout = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .drawBehind {
+                            val layout = textLayout ?: return@drawBehind
+                            val count = minOf(cappedLines.size, layout.lineCount)
+                            val hunkBg = c.controlTint.copy(alpha = 0.55f)
+                            for (lineIdx in 0 until count) {
+                                val bg = when (cappedLines[lineIdx].kind) {
+                                    DiffLineKind.ADD -> c.diffAddBg
+                                    DiffLineKind.DEL -> c.diffDelBg
+                                    DiffLineKind.HUNK -> hunkBg
+                                    DiffLineKind.CTX -> Color.Transparent
+                                }
+                                if (bg != Color.Transparent) {
+                                    val top = layout.getLineTop(lineIdx)
+                                    val bottom = layout.getLineBottom(lineIdx)
+                                    drawRect(
+                                        color = bg,
+                                        topLeft = Offset(0f, top),
+                                        size = Size(size.width, bottom - top),
+                                    )
+                                }
+                            }
+                        }
+                        .padding(horizontal = 10.dp),
+                )
                 if (lines.size > cappedLines.size) {
                     Text(
                         text = "… ${lines.size - cappedLines.size} more lines",
@@ -425,18 +509,12 @@ fun VerreTerminalBlock(
     modifier: Modifier = Modifier,
 ) {
     val c = VerrePalette.colors
-    val clipboard = LocalClipboardManager.current
-    var copied by remember { mutableStateOf(false) }
-
-    LaunchedEffect(copied) {
-        if (copied) {
-            delay(1300)
-            copied = false
-        }
-    }
+    val (copied, copyText) = rememberCopyAction(resetMs = 1300L)
 
     val cleanCmd = remember(command) { command?.let(::unwrapShellCommand)?.takeIf { it.isNotBlank() } }
-    val cleanOutput = output?.trimEnd('\n')
+    val cleanOutput = remember(output) { output?.trimEnd('\n') }
+    val displayOutput = remember(cleanOutput) { cleanOutput?.take(4000) }
+    val hasCopyable = cleanCmd != null || !cleanOutput.isNullOrBlank()
 
     Column(
         modifier = modifier
@@ -477,20 +555,19 @@ fun VerreTerminalBlock(
                         )
                     }
                 }
-                val copyPayload = buildString {
-                    if (cleanCmd != null) append(cleanCmd)
-                    if (!cleanOutput.isNullOrBlank()) {
-                        if (isNotEmpty()) append('\n')
-                        append(cleanOutput)
-                    }
-                }
-                if (copyPayload.isNotEmpty()) {
+                if (hasCopyable) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(5.dp))
                             .clickable {
-                                clipboard.setText(AnnotatedString(copyPayload))
-                                copied = true
+                                val payload = buildString {
+                                    if (cleanCmd != null) append(cleanCmd)
+                                    if (!cleanOutput.isNullOrBlank()) {
+                                        if (isNotEmpty()) append('\n')
+                                        append(cleanOutput)
+                                    }
+                                }
+                                copyText(payload)
                             }
                             .padding(3.dp),
                     ) {
@@ -503,13 +580,13 @@ fun VerreTerminalBlock(
                     }
                 }
             }
-            if (!cleanOutput.isNullOrBlank()) {
+            if (!displayOutput.isNullOrBlank()) {
                 VerreHairlineDivider()
             }
         }
-        if (!cleanOutput.isNullOrBlank()) {
+        if (!displayOutput.isNullOrBlank()) {
             Text(
-                text = cleanOutput.take(4000),
+                text = displayOutput,
                 style = VerreType.monoSmall,
                 color = c.ink2,
                 modifier = Modifier
@@ -531,6 +608,8 @@ private val DANGER_CHOICE_REGEX = Regex(
     "(bypass|danger|never|yolo|full.?access|unrestricted|auto.?approve)",
     RegexOption.IGNORE_CASE,
 )
+private val CAMEL_SPLIT_REGEX = Regex("([a-z0-9])([A-Z])")
+private val PRIMARY_MODE_REGEX = Regex("permission|sandbox", RegexOption.IGNORE_CASE)
 
 fun isDangerChoice(option: FfiConfigOption, choice: FfiConfigChoice?): Boolean {
     if (choice == null) return false
@@ -546,7 +625,7 @@ fun formatChoiceLabel(option: FfiConfigOption, choice: FfiConfigChoice): String 
     // Keep model names and already spaced labels as reported.
     if (option.category == FfiConfigCategory.MODEL || ' ' in raw) return raw
     val spaced = raw
-        .replace(Regex("([a-z0-9])([A-Z])"), "$1 $2")
+        .replace(CAMEL_SPLIT_REGEX, "$1 $2")
         .replace('_', ' ')
         .replace('-', ' ')
         .trim()
@@ -578,7 +657,7 @@ fun partitionConfigOptions(
         if (opt != null && seen.add(opt.id)) primary.add(opt)
     }
     val modes = selectable.filter { it.category == FfiConfigCategory.MODE }
-    val primaryMode = modes.firstOrNull { Regex("permission|sandbox", RegexOption.IGNORE_CASE).containsMatchIn(it.id) }
+    val primaryMode = modes.firstOrNull { PRIMARY_MODE_REGEX.containsMatchIn(it.id) }
         ?: modes.firstOrNull()
     val approvalMode = modes.firstOrNull { it.id == "approvalPolicy" && it.id != primaryMode?.id }
 
@@ -608,8 +687,10 @@ fun VerreOptionPickerSheet(
     var searchQuery by remember(option.id) { mutableStateOf("") }
     val searchable = option.choices.size > 12
 
-    val activeChoice = option.choices.firstOrNull { it.value == currentValue }
-    val activeIsDanger = isDangerChoice(option, activeChoice)
+    val activeChoice = remember(option, currentValue) {
+        option.choices.firstOrNull { it.value == currentValue }
+    }
+    val activeIsDanger = remember(option, activeChoice) { isDangerChoice(option, activeChoice) }
     val safeFallback = remember(option) {
         option.choices.firstOrNull { !isDangerChoice(option, it) }
     }
@@ -733,7 +814,7 @@ fun VerreOptionPickerSheet(
             ) {
                 grouped.forEach { (groupName, groupChoices) ->
                     if (groupName.isNotEmpty()) {
-                        item(key = "grp_$groupName") {
+                        item(key = "grp_$groupName", contentType = "group_header") {
                             Text(
                                 text = groupName,
                                 style = VerreType.section,
@@ -742,7 +823,11 @@ fun VerreOptionPickerSheet(
                             )
                         }
                     }
-                    itemsIndexed(groupChoices, key = { _, ch -> "${groupName}_${ch.value}" }) { idx, choice ->
+                    itemsIndexed(
+                        items = groupChoices,
+                        key = { _, ch -> "${groupName}_${ch.value}" },
+                        contentType = { _, _ -> "choice_row" },
+                    ) { idx, choice ->
                         if (idx > 0) VerreHairlineDivider()
                         val selected = choice.value == currentValue
                         val danger = isDangerChoice(option, choice)
@@ -802,7 +887,7 @@ fun VerreOptionPickerSheet(
                     }
                 }
                 if (filteredChoices.isEmpty()) {
-                    item(key = "empty") {
+                    item(key = "empty", contentType = "empty") {
                         Text(
                             text = "No matching choices",
                             style = VerreType.facts,

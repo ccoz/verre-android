@@ -3,8 +3,9 @@ package dev.verre.mobile.ui.navigation
 import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -35,9 +36,11 @@ fun VerreNavApp(
     onConsumePendingPairing: () -> Unit,
 ) {
     val navController = rememberNavController()
-    val uiState by sessionManager.state.collectAsState()
+    val uiState by sessionManager.state.collectAsStateWithLifecycle()
 
-    val startDestination = if (uiState.activeHost != null) Routes.THREADS else Routes.PAIRING
+    val startDestination = remember {
+        if (sessionManager.state.value.activeHost != null) Routes.THREADS else Routes.PAIRING
+    }
 
     LaunchedEffect(uiState.connectionState, uiState.activeHost) {
         if (uiState.activeHost == null || uiState.connectionState is FfiConnectionState.Unauthorized) {

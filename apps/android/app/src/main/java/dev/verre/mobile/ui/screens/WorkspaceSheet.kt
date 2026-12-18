@@ -1,7 +1,5 @@
 package dev.verre.mobile.ui.screens
 
-import android.graphics.BitmapFactory
-import android.util.Base64
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -24,9 +22,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.AlternateEmail
@@ -44,6 +43,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,14 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import dev.verre.mobile.data.VerreSessionManager
 import dev.verre.mobile.ffi.FfiFilePreview
@@ -71,6 +64,7 @@ import dev.verre.mobile.ffi.FfiItemKind
 import dev.verre.mobile.ffi.FfiProject
 import dev.verre.mobile.ffi.FfiTimelineItem
 import dev.verre.mobile.ffi.FfiToolContent
+import dev.verre.mobile.ui.components.DiffStatsBadges
 import dev.verre.mobile.ui.components.MdLinkTarget
 import dev.verre.mobile.ui.components.VerreBottomSheet
 import dev.verre.mobile.ui.components.VerreButton
@@ -80,13 +74,18 @@ import dev.verre.mobile.ui.components.VerreDiffBlock
 import dev.verre.mobile.ui.components.VerreGhostIconButton
 import dev.verre.mobile.ui.components.VerreHairlineDivider
 import dev.verre.mobile.ui.components.computeDiffStats
+import dev.verre.mobile.ui.components.rememberCopyAction
+import dev.verre.mobile.ui.components.rememberDecodedBase64Image
+import dev.verre.mobile.ui.components.rememberStyledFilePath
 import dev.verre.mobile.ui.components.splitDirAndName
 import dev.verre.mobile.ui.components.stripCwdPrefix
 import dev.verre.mobile.ui.theme.VerrePalette
 import dev.verre.mobile.ui.theme.VerreType
 import dev.verre.mobile.ui.theme.tabular
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private val EDIT_TOOL_KINDS = setOf("edit", "delete", "move")
+private val WINDOWS_DRIVE_PREFIX_REGEX = Regex("^[A-Za-z]:/")
 
 private data class EditedFileSummary(
     val path: String,
@@ -103,7 +102,7 @@ private fun extractThreadEditedFiles(
     val map = LinkedHashMap<String, MutableList<Pair<String, FfiToolContent>>>()
     for (item in items) {
         val toolCall = (item.kind as? FfiItemKind.ToolCall)?.tool ?: continue
-        if (toolCall.kind !in setOf("edit", "delete", "move")) continue
+        if (toolCall.kind !in EDIT_TOOL_KINDS) continue
         for (block in toolCall.content) {
             if (block.kind != "diff") continue
             val rawPath = block.path?.takeIf { it.isNotBlank() } ?: continue
@@ -192,7 +191,9 @@ fun WorkspaceSheet(
     val displayedPaths = remember(gitFiles, threadEdits, useThreadFallback) {
         if (useThreadFallback) threadEdits.map { it.path } else gitFiles.map { it.path }
     }
-    val allExpanded = displayedPaths.isNotEmpty() && displayedPaths.all { expandedPaths[it] == true }
+    val allExpanded by remember(displayedPaths) {
+        derivedStateOf { displayedPaths.isNotEmpty() && displayedPaths.all { expandedPaths[it] == true } }
+    }
 
     val totalAdds = remember(gitFiles, threadEdits, useThreadFallback) {
         if (useThreadFallback) threadEdits.sumOf { it.adds } else gitFiles.sumOf { (it.additions ?: 0u).toInt() }
@@ -252,17 +253,8 @@ fun WorkspaceSheet(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
-                        if (selectedFile == null && (totalAdds > 0 || totalDels > 0)) {
-                            Text(
-                                text = "+$totalAdds",
-                                style = VerreType.monoSmall.tabular,
-                                color = c.diffAddText,
-                            )
-                            Text(
-                                text = "-$totalDels",
-                                style = VerreType.monoSmall.tabular,
-                                color = c.diffDelText,
-                            )
+                        if (selectedFile == null) {
+                            DiffStatsBadges(adds = totalAdds, dels = totalDels)
                         }
                     }
                 }
@@ -331,7 +323,11 @@ fun WorkspaceSheet(
                         contentPadding = PaddingValues(bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        items(threadEdits, key = { it.path }) { entry ->
+                        items(
+                            items = threadEdits,
+                            key = { it.path },
+                            contentType = { "thread_edit" },
+                        ) { entry ->
                             val isExpanded = expandedPaths[entry.path] == true
                             ChangeFileCard(
                                 path = entry.path,
@@ -404,7 +400,11 @@ fun WorkspaceSheet(
                         contentPadding = PaddingValues(bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        items(gitFiles, key = { it.path }) { change ->
+                        items(
+                            items = gitFiles,
+                            key = { it.path },
+                            contentType = { "git_change" },
+                        ) { change ->
                             val isExpanded = expandedPaths[change.path] == true
                             ChangeFileCard(
                                 path = change.path,
@@ -499,15 +499,7 @@ private fun ChangeFileCard(
     diffContent: @Composable () -> Unit,
 ) {
     val c = VerrePalette.colors
-    val clipboard = LocalClipboardManager.current
-    var copied by remember { mutableStateOf(false) }
-
-    LaunchedEffect(copied) {
-        if (copied) {
-            delay(1300)
-            copied = false
-        }
-    }
+    val (copied, copyText) = rememberCopyAction(resetMs = 1300L)
 
     val (badgeChar, badgeColor) = when (status) {
         "added", "untracked" -> "A" to c.diffAddText
@@ -515,7 +507,7 @@ private fun ChangeFileCard(
         "renamed" -> "R" to c.control
         else -> "M" to c.attention
     }
-    val (dir, name) = remember(path) { splitDirAndName(path) }
+    val styledPath = rememberStyledFilePath(path)
 
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -546,35 +538,13 @@ private fun ChangeFileCard(
                     )
                 }
                 Text(
-                    text = buildAnnotatedString {
-                        if (dir.isNotEmpty()) {
-                            withStyle(SpanStyle(color = c.faint)) { append(dir) }
-                        }
-                        withStyle(SpanStyle(color = c.ink, fontWeight = FontWeight.Medium)) { append(name) }
-                    },
+                    text = styledPath,
                     style = VerreType.monoSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                if ((adds != null && adds > 0) || (dels != null && dels > 0)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (adds != null && adds > 0) {
-                            Text(
-                                text = "+$adds",
-                                style = VerreType.monoSmall.tabular,
-                                color = c.diffAddText,
-                            )
-                        }
-                        if (dels != null && dels > 0) {
-                            Text(
-                                text = "-$dels",
-                                style = VerreType.monoSmall.tabular,
-                                color = c.diffDelText,
-                            )
-                        }
-                    }
-                }
+                DiffStatsBadges(adds = adds ?: 0, dels = dels ?: 0)
                 Icon(
                     imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                     contentDescription = null,
@@ -610,10 +580,7 @@ private fun ChangeFileCard(
                             icon = if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
                             label = if (copied) "Copied" else "Copy path",
                             tintOverride = if (copied) c.online else null,
-                            onClick = {
-                                clipboard.setText(AnnotatedString(path))
-                                copied = true
-                            },
+                            onClick = { copyText(path) },
                         )
                     }
                     diffContent()
@@ -662,7 +629,7 @@ private fun resolveFileToWorkspace(
     projects: List<FfiProject>,
 ): Pair<String, String>? {
     val norm = targetPath.replace('\\', '/')
-    val isAbs = norm.startsWith("/") || Regex("^[A-Za-z]:/").containsMatchIn(norm)
+    val isAbs = norm.startsWith("/") || WINDOWS_DRIVE_PREFIX_REGEX.containsMatchIn(norm)
     if (!isAbs) {
         return threadCwd?.takeIf { it.isNotBlank() }?.let { it to norm.removePrefix("./") }
     }
@@ -695,8 +662,7 @@ fun FileLinkSheet(
     onDismiss: () -> Unit,
 ) {
     val c = VerrePalette.colors
-    val clipboard = LocalClipboardManager.current
-    var copied by remember { mutableStateOf(false) }
+    val (copied, copyText) = rememberCopyAction(resetMs = 1400L)
 
     val resolved = remember(target.path, threadCwd, projects) {
         resolveFileToWorkspace(target.path, threadCwd, projects)
@@ -706,13 +672,6 @@ fun FileLinkSheet(
     var loading by remember(target.path) { mutableStateOf(resolved != null && !isBinaryArtifact) }
     var preview by remember(target.path) { mutableStateOf<FfiFilePreview?>(null) }
     var previewError by remember(target.path) { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(copied) {
-        if (copied) {
-            delay(1400)
-            copied = false
-        }
-    }
 
     LaunchedEffect(target.path, resolved, isBinaryArtifact) {
         if (resolved == null || isBinaryArtifact) {
@@ -762,10 +721,7 @@ fun FileLinkSheet(
                     icon = if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
                     style = VerreButtonStyle.InkFill,
                     compact = true,
-                    onClick = {
-                        clipboard.setText(AnnotatedString(target.path))
-                        copied = true
-                    },
+                    onClick = { copyText(target.path) },
                 )
                 if (onMentionFile != null && resolved != null && resolved.first == threadCwd) {
                     VerreButton(
@@ -865,25 +821,36 @@ fun FilePreviewViewer(
     when (preview.kind) {
         "text" -> {
             val lines = remember(preview.text) { preview.text.orEmpty().lines() }
-            Column(
+            val listState = rememberLazyListState()
+            val hScroll = rememberScrollState()
+            LaunchedEffect(highlightLine, lines.size) {
+                val targetIdx = ((highlightLine ?: return@LaunchedEffect) - 3).coerceIn(0, (lines.size - 1).coerceAtLeast(0))
+                listState.scrollToItem(targetIdx)
+            }
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(vertical = 8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
                     .background(c.codeBlock)
-                    .border(0.5.dp, c.lineSubtle, RoundedCornerShape(14.dp))
-                    .verticalScroll(rememberScrollState())
-                    .horizontalScroll(rememberScrollState())
-                    .padding(vertical = 8.dp),
+                    .border(0.5.dp, c.lineSubtle, RoundedCornerShape(14.dp)),
             ) {
                 if (preview.truncated) {
-                    Text(
-                        text = "Preview truncated (256 KiB cap).",
-                        style = VerreType.caption,
-                        color = c.faint,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                    )
+                    item(key = "truncated", contentType = "notice") {
+                        Text(
+                            text = "Preview truncated (256 KiB cap).",
+                            style = VerreType.caption,
+                            color = c.faint,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        )
+                    }
                 }
-                lines.forEachIndexed { idx, line ->
+                itemsIndexed(
+                    items = lines,
+                    key = { idx, _ -> idx },
+                    contentType = { _, _ -> "code_line" },
+                ) { idx, line ->
                     val lineNo = idx + 1
                     val isHighlighted = highlightLine != null && lineNo == highlightLine
                     Row(
@@ -902,23 +869,19 @@ fun FilePreviewViewer(
                             text = line,
                             style = VerreType.monoSmall,
                             color = c.ink,
+                            softWrap = false,
+                            modifier = Modifier.horizontalScroll(hScroll),
                         )
                     }
                 }
             }
         }
         "image" -> {
-            val bitmap = remember(preview.base64) {
-                preview.base64?.let { b64 ->
-                    runCatching {
-                        val bytes = Base64.decode(b64, Base64.DEFAULT)
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                    }.getOrNull()
-                }
-            }
-            if (bitmap != null) {
+            val b64 = preview.base64
+            val imageBitmap = if (b64 != null) rememberDecodedBase64Image(b64) else null
+            if (imageBitmap != null) {
                 Image(
-                    bitmap = bitmap.asImageBitmap(),
+                    bitmap = imageBitmap,
                     contentDescription = preview.path,
                     modifier = Modifier
                         .fillMaxWidth()

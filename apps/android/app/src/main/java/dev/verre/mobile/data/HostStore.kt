@@ -26,10 +26,7 @@ data class ThreadDraft(
     val text: String = "",
     val files: List<String> = emptyList(),
     val updatedAt: Long = System.currentTimeMillis(),
-) {
-    val isEmpty: Boolean
-        get() = text.isEmpty() && files.isEmpty()
-}
+)
 
 /**
  * Stores paired remote Verre host credentials in Android Keystore-backed EncryptedSharedPreferences
@@ -56,21 +53,44 @@ class HostStore(context: Context) {
         appContext.getSharedPreferences(DRAFT_PREFS_NAME, Context.MODE_PRIVATE)
     }
 
+    private var cachedHosts: List<SavedHost>? = null
+    private var cachedActiveOrigin: String? = null
+    private var activeOriginLoaded: Boolean = false
+    private var cachedDrafts: MutableMap<String, ThreadDraft>? = null
+
+    @Synchronized
     fun listHosts(): List<SavedHost> {
-        val raw = prefs.getString(KEY_HOSTS, null) ?: return emptyList()
-        return runCatching { json.decodeFromString<List<SavedHost>>(raw) }
-            .getOrDefault(emptyList())
-            .sortedByDescending { it.lastConnectedAt }
+        cachedHosts?.let { return it }
+        val raw = prefs.getString(KEY_HOSTS, null)
+        val loaded = if (raw == null) {
+            emptyList()
+        } else {
+            runCatching { json.decodeFromString<List<SavedHost>>(raw) }
+                .getOrDefault(emptyList())
+                .sortedByDescending { it.lastConnectedAt }
+        }
+        cachedHosts = loaded
+        return loaded
     }
 
-    fun activeOrigin(): String? = prefs.getString(KEY_ACTIVE_ORIGIN, null)
+    @Synchronized
+    fun activeOrigin(): String? {
+        if (!activeOriginLoaded) {
+            cachedActiveOrigin = prefs.getString(KEY_ACTIVE_ORIGIN, null)
+            activeOriginLoaded = true
+        }
+        return cachedActiveOrigin
+    }
 
+    @Synchronized
     fun activeHost(): SavedHost? {
-        val origin = activeOrigin() ?: return listHosts().firstOrNull()
-        return listHosts().firstOrNull { it.origin == origin } ?: listHosts().firstOrNull()
+        val hosts = listHosts()
+        val origin = activeOrigin() ?: return hosts.firstOrNull()
+        return hosts.firstOrNull { it.origin == origin } ?: hosts.firstOrNull()
     }
 
-    fun upsertHost(host: SavedHost) {
+    @Synchronized
+    fun upsertHost(host: SavedHost): List<SavedHost> {
         val currentList = listHosts()
         val previous = currentList.firstOrNull { it.origin == host.origin }
         val preservedCustomName = host.customName?.trim()?.ifEmpty { null }
@@ -81,12 +101,17 @@ class HostStore(context: Context) {
         )
         val remaining = currentList.filterNot { it.origin == host.origin }
         val updated = listOf(merged) + remaining
+        cachedHosts = updated
+        cachedActiveOrigin = merged.origin
+        activeOriginLoaded = true
         prefs.edit()
             .putString(KEY_HOSTS, json.encodeToString(updated))
             .putString(KEY_ACTIVE_ORIGIN, merged.origin)
             .apply()
+        return updated
     }
 
+    @Synchronized
     fun renameHost(origin: String, customName: String?): SavedHost? {
         val normalized = customName?.trim()?.ifEmpty { null }
         val currentList = listHosts()
@@ -99,6 +124,7 @@ class HostStore(context: Context) {
             }
         }
         if (renamed != null) {
+            cachedHosts = updated
             prefs.edit()
                 .putString(KEY_HOSTS, json.encodeToString(updated))
                 .apply()
@@ -106,13 +132,21 @@ class HostStore(context: Context) {
         return renamed
     }
 
+    @Synchronized
     fun setActiveOrigin(origin: String?) {
+        cachedActiveOrigin = origin
+        activeOriginLoaded = true
         prefs.edit().putString(KEY_ACTIVE_ORIGIN, origin).apply()
     }
 
+    @Synchronized
     fun removeHost(origin: String) {
         val remaining = listHosts().filterNot { it.origin == origin }
-        val nextActive = if (activeOrigin() == origin) remaining.firstOrNull()?.origin else activeOrigin()
+        val currentActive = activeOrigin()
+        val nextActive = if (currentActive == origin) remaining.firstOrNull()?.origin else currentActive
+        cachedHosts = remaining
+        cachedActiveOrigin = nextActive
+        activeOriginLoaded = true
         prefs.edit()
             .putString(KEY_HOSTS, json.encodeToString(remaining))
             .putString(KEY_ACTIVE_ORIGIN, nextActive)
@@ -135,23 +169,29 @@ class HostStore(context: Context) {
     @Synchronized
     fun saveDraft(origin: String, threadId: String, text: String, files: List<String>) {
         val key = draftKey(origin, threadId)
-        val map = loadDraftMap().toMutableMap()
+        val map = loadDraftMap()
         if (text.isEmpty() && files.isEmpty()) {
             if (map.remove(key) != null) {
                 persistDraftMap(map)
             }
             return
         }
+        val dedupFiles = files.distinct()
+        val existing = map[key]
+        if (existing != null && existing.text == text && existing.files == dedupFiles) {
+            return
+        }
         map[key] = ThreadDraft(
             text = text,
-            files = files.distinct(),
+            files = dedupFiles,
             updatedAt = System.currentTimeMillis(),
         )
         if (map.size > MAX_DRAFTS) {
             val trimmed = map.entries
                 .sortedByDescending { it.value.updatedAt }
                 .take(MAX_DRAFTS)
-                .associate { it.key to it.value }
+                .associateTo(LinkedHashMap()) { it.key to it.value }
+            cachedDrafts = trimmed
             persistDraftMap(trimmed)
         } else {
             persistDraftMap(map)
@@ -161,7 +201,7 @@ class HostStore(context: Context) {
     @Synchronized
     fun clearDraft(origin: String, threadId: String) {
         val key = draftKey(origin, threadId)
-        val map = loadDraftMap().toMutableMap()
+        val map = loadDraftMap()
         if (map.remove(key) != null) {
             persistDraftMap(map)
         }
@@ -171,18 +211,26 @@ class HostStore(context: Context) {
     private fun clearDraftsForOrigin(origin: String) {
         val prefix = "$origin::"
         val map = loadDraftMap()
-        val filtered = map.filterKeys { !it.startsWith(prefix) }
-        if (filtered.size != map.size) {
-            persistDraftMap(filtered)
+        val removed = map.keys.removeAll { it.startsWith(prefix) }
+        if (removed) {
+            persistDraftMap(map)
         }
     }
 
     private fun draftKey(origin: String, threadId: String): String = "$origin::$threadId"
 
-    private fun loadDraftMap(): Map<String, ThreadDraft> {
-        val raw = draftPrefs.getString(KEY_DRAFTS, null) ?: return emptyMap()
-        return runCatching { json.decodeFromString<Map<String, ThreadDraft>>(raw) }
-            .getOrDefault(emptyMap())
+    private fun loadDraftMap(): MutableMap<String, ThreadDraft> {
+        cachedDrafts?.let { return it }
+        val raw = draftPrefs.getString(KEY_DRAFTS, null)
+        val loaded = if (raw == null) {
+            LinkedHashMap()
+        } else {
+            runCatching { json.decodeFromString<Map<String, ThreadDraft>>(raw) }
+                .getOrDefault(emptyMap())
+                .toMutableMap()
+        }
+        cachedDrafts = loaded
+        return loaded
     }
 
     private fun persistDraftMap(map: Map<String, ThreadDraft>) {

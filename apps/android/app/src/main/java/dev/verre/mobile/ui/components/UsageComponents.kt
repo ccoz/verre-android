@@ -6,8 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -148,6 +146,8 @@ private fun shortWindow(inner: String): String {
     return inner
 }
 
+private val WHITESPACE_REGEX = Regex("\\s+")
+
 private data class ShortParts(val window: String, val group: String?, val short: String)
 
 private fun shortParts(label: String): ShortParts {
@@ -157,7 +157,7 @@ private fun shortParts(label: String): ShortParts {
     val group = named?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
         ?: return ShortParts(window, null, window)
     val short = if (group.any { it.isWhitespace() }) {
-        "${group.split(Regex("\\s+")).first()} $window"
+        "${group.split(WHITESPACE_REGEX).first()} $window"
     } else {
         window
     }
@@ -249,7 +249,7 @@ fun UsageHairline(
 }
 
 @Composable
-fun ContextPieChip(
+private fun ContextPieChip(
     used: ULong,
     window: ULong,
     onClick: () -> Unit,
@@ -301,7 +301,7 @@ fun ContextPieChip(
 }
 
 @Composable
-fun RateLimitRingChip(
+private fun RateLimitRingChip(
     source: RateLimitSourceData,
     maxWindows: Int = 2,
     onClick: () -> Unit,
@@ -355,16 +355,12 @@ fun RateLimitRingChip(
  * Below-composer usage strip matching Verre Desktop's bottom-right footer:
  * `◔ Context 23%   5h ━━━ 16%   7d ━━━ 39%` — reusing pushed snapshots only.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ComposerUsageBar(
     usage: FfiThreadUsage?,
     agent: FfiAgentInfo?,
     onOpenDetails: () -> Unit,
     modifier: Modifier = Modifier,
-    hostName: String? = null,
-    isHostOnline: Boolean = true,
-    folderName: String? = null,
 ) {
     val lastTurn = usage?.lastTurn
     val contextUsed = lastTurn?.contextUsed
@@ -407,20 +403,23 @@ fun UsageDetailsSheet(
     onDismiss: () -> Unit,
 ) {
     val c = VerrePalette.colors
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(30_000)
-            nowMs = System.currentTimeMillis()
-        }
-    }
-
     val lastTurn = usage?.lastTurn
     val total = usage?.total
     val contextUsed = lastTurn?.contextUsed
     val contextWindow = lastTurn?.contextWindow
     val hasContext = contextUsed != null && contextWindow != null && contextWindow > 0uL
     val limitSource = remember(usage, agent) { resolveRateLimitSource(usage, agent) }
+    val hasTimedData = remember(limitSource) {
+        limitSource.updatedAt != null || limitSource.limits.any { it.resetsAt != null }
+    }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(hasTimedData) {
+        if (!hasTimedData) return@LaunchedEffect
+        while (true) {
+            delay(30_000)
+            nowMs = System.currentTimeMillis()
+        }
+    }
 
     VerreBottomSheet(onDismissRequest = onDismiss) {
         Column(

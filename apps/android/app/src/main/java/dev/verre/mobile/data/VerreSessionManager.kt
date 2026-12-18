@@ -43,9 +43,12 @@ import dev.verre.mobile.service.VerreMonitorService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -68,7 +71,6 @@ data class SessionUiState(
     val agents: List<FfiAgentInfo> = emptyList(),
     val projects: List<FfiProject> = emptyList(),
     val threads: List<FfiThreadSummary> = emptyList(),
-    val timelines: Map<String, FfiThreadTimeline> = emptyMap(),
     val voiceStatus: FfiVoiceStatus? = null,
     val pendingSend: PendingSend? = null,
     val backgroundMonitorEnabled: Boolean = false,
@@ -87,6 +89,17 @@ class VerreSessionManager(private val appContext: Context) {
         ),
     )
     val state: StateFlow<SessionUiState> = _state.asStateFlow()
+
+    /**
+     * Kept separate from [SessionUiState] so high-frequency streaming token updates only recompose
+     * the active conversation screen rather than the navigation host and thread list.
+     */
+    private val _timelines = MutableStateFlow<Map<String, FfiThreadTimeline>>(emptyMap())
+
+    fun timelineSnapshot(threadId: String): FfiThreadTimeline? = _timelines.value[threadId]
+
+    fun timelineFlow(threadId: String): Flow<FfiThreadTimeline?> =
+        _timelines.map { it[threadId] }.distinctUntilChanged()
 
     @Volatile
     private var client: VerreMobileClient? = null
@@ -154,11 +167,11 @@ class VerreSessionManager(private val appContext: Context) {
             isHttps = parsed.isHttps,
             customName = normalizedCustomName,
         )
-        hostStore.upsertHost(host)
-        val storedHost = hostStore.listHosts().firstOrNull { it.origin == host.origin } ?: host
+        val updatedHosts = hostStore.upsertHost(host)
+        val storedHost = updatedHosts.firstOrNull { it.origin == host.origin } ?: host
         _state.update {
             it.copy(
-                savedHosts = hostStore.listHosts(),
+                savedHosts = updatedHosts,
                 activeHost = storedHost,
                 bannerError = null,
             )
@@ -184,17 +197,18 @@ class VerreSessionManager(private val appContext: Context) {
 
     fun saveDraft(threadId: String, text: String, files: List<String>) {
         val origin = _state.value.activeHost?.origin ?: return
-        hostStore.saveDraft(origin, threadId, text, files)
+        scope.launch { hostStore.saveDraft(origin, threadId, text, files) }
     }
 
     fun clearDraft(threadId: String) {
         val origin = _state.value.activeHost?.origin ?: return
-        hostStore.clearDraft(origin, threadId)
+        scope.launch { hostStore.clearDraft(origin, threadId) }
     }
 
     fun connectToHost(host: SavedHost) {
         disconnectInternal()
         hostStore.setActiveOrigin(host.origin)
+        _timelines.value = emptyMap()
         _state.update {
             it.copy(
                 activeHost = host,
@@ -204,7 +218,6 @@ class VerreSessionManager(private val appContext: Context) {
                 agents = emptyList(),
                 projects = emptyList(),
                 threads = emptyList(),
-                timelines = emptyMap(),
                 voiceStatus = null,
                 pendingSend = null,
                 bannerError = null,
@@ -251,8 +264,7 @@ class VerreSessionManager(private val appContext: Context) {
                     ?: latestStored.label.takeUnless { it.equals("localhost", ignoreCase = true) }
                     ?: fallbackOriginLabel
                 val updatedHost = latestStored.copy(label = nextLabel)
-                hostStore.upsertHost(updatedHost)
-                val refreshed = hostStore.listHosts()
+                val refreshed = hostStore.upsertHost(updatedHost)
                 val active = refreshed.firstOrNull { it.origin == host.origin } ?: updatedHost
                 _state.update {
                     it.copy(
@@ -280,9 +292,7 @@ class VerreSessionManager(private val appContext: Context) {
             }
 
             override fun onTimelineUpdated(snapshot: FfiThreadTimeline) {
-                _state.update { current ->
-                    current.copy(timelines = current.timelines + (snapshot.thread.id to snapshot))
-                }
+                putTimelineBounded(snapshot.thread.id, snapshot)
             }
 
             override fun onAlert(alert: FfiLocalAlert) {
@@ -356,12 +366,27 @@ class VerreSessionManager(private val appContext: Context) {
     suspend fun openThread(threadId: String): Result<FfiThreadTimeline> = runCatching {
         val c = requireClient()
         val tl = c.openThread(threadId, 120u)
-        _state.update { it.copy(timelines = it.timelines + (threadId to tl)) }
+        putTimelineBounded(threadId, tl)
         tl
     }
 
     suspend fun closeThread(threadId: String) {
         runCatching { client?.closeThread(threadId) }
+    }
+
+    private fun putTimelineBounded(threadId: String, snapshot: FfiThreadTimeline) {
+        _timelines.update { current ->
+            val next = LinkedHashMap<String, FfiThreadTimeline>(current.size + 1)
+            for ((k, v) in current) {
+                if (k != threadId) next[k] = v
+            }
+            next[threadId] = snapshot
+            while (next.size > MAX_CACHED_TIMELINES) {
+                val oldestKey = next.keys.firstOrNull() ?: break
+                next.remove(oldestKey)
+            }
+            next
+        }
     }
 
     suspend fun loadOlderItems(threadId: String): Result<Boolean> = runCatching {
@@ -415,9 +440,8 @@ class VerreSessionManager(private val appContext: Context) {
         text: String,
         files: List<String>,
         images: List<FfiImageAttachment>,
-        forceNewId: Boolean = false,
     ): Result<Unit> {
-        val msgId = if (forceNewId) generateClientMessageId() else generateClientMessageId()
+        val msgId = generateClientMessageId()
         val pending = PendingSend(
             threadId = threadId,
             agentId = null,
@@ -536,18 +560,9 @@ class VerreSessionManager(private val appContext: Context) {
         requireClient().updateThread(threadId, title, archived, pinned)
     }.onFailure { reportError(it) }
 
-    suspend fun acknowledgeFailure(threadId: String, failureId: String) {
-        runCatching { requireClient().acknowledgeFailure(threadId, failureId) }
-            .onFailure { reportError(it) }
-    }
-
     suspend fun detachThread(threadId: String, force: Boolean = false): Result<Unit> = runCatching {
         requireClient().detachThread(threadId, force)
     }
-
-    suspend fun forkThread(threadId: String, turnId: String? = null): Result<FfiThreadSummary> =
-        runCatching { requireClient().forkThread(threadId, turnId) }
-            .onFailure { reportError(it) }
 
     suspend fun rawLog(threadId: String): Result<List<FfiRawEntry>> = runCatching {
         requireClient().rawLog(threadId, 300u)
@@ -576,10 +591,6 @@ class VerreSessionManager(private val appContext: Context) {
     suspend fun addProject(path: String): Result<FfiProject> = runCatching {
         requireClient().addProject(path)
     }
-
-    suspend fun removeProject(path: String): Result<Unit> = runCatching {
-        requireClient().removeProject(path)
-    }.onFailure { reportError(it) }
 
     suspend fun updateProject(
         path: String,
@@ -729,5 +740,6 @@ class VerreSessionManager(private val appContext: Context) {
     companion object {
         const val CHANNEL_ALERTS = "verre_alerts"
         const val CHANNEL_MONITOR = "verre_monitor"
+        private const val MAX_CACHED_TIMELINES = 8
     }
 }
