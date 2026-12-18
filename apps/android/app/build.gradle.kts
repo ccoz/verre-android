@@ -56,7 +56,9 @@ android {
                 storePassword = customKeystorePassword!!
                 keyAlias = customKeyAlias!!
                 keyPassword = customKeyPassword!!
-                enableV1Signing = true
+                // minSdk is 26 (Android 8.0+): V2+V3 protects the entire APK cleanly without
+                // V1 JAR manifest-order inconsistencies or unprotected META-INF/*.version warnings.
+                enableV1Signing = false
                 enableV2Signing = true
                 enableV3Signing = true
             }
@@ -94,9 +96,18 @@ android {
         buildConfig = true
     }
 
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
     packaging {
         resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += setOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "/META-INF/*.version",
+                "/META-INF/version-control-info.textproto",
+            )
         }
     }
 }

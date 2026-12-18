@@ -197,7 +197,7 @@ jobs:
       - name: Verify release APK signature
         if: steps.signing.outputs.has_release_key == 'true'
         run: |
-          "${ANDROID_HOME}/build-tools/35.0.0/apksigner" verify --verbose \
+          "${ANDROID_HOME}/build-tools/35.0.0/apksigner" verify --verbose --Werr --print-certs \
             apps/android/app/build/outputs/apk/release/app-release.apk
 
       - name: Stage APK outputs and checksums
