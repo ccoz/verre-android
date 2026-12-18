@@ -11,10 +11,20 @@ set -euo pipefail
 #
 # Usage:
 #   ./scripts/build-android.sh            # builds debug APK (arm64-v8a by default for fast iteration)
-#   ./scripts/build-android.sh release    # builds release APK for all ABIs (arm64-v8a, armeabi-v7a, x86_64)
+#   ./scripts/build-android.sh release    # builds signed release APK (V1+V2+V3) for all ABIs
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MODE="${1:-debug}"
+
+# Auto-load local Android/Rust toolchain environment when invoked from a non-login shell.
+if [[ -z "${ANDROID_HOME:-}" && -f /etc/profile.d/android-build.sh ]]; then
+  # shellcheck disable=SC1091
+  source /etc/profile.d/android-build.sh
+fi
+if ! command -v cargo >/dev/null 2>&1 && [[ -f "$HOME/.cargo/env" ]]; then
+  # shellcheck disable=SC1091
+  source "$HOME/.cargo/env"
+fi
 
 cd "$ROOT_DIR"
 
@@ -29,6 +39,7 @@ KOTLIN_OUT="$ROOT_DIR/apps/android/app/src/main/java"
 if [ "$MODE" = "release" ]; then
   echo "==> Building verre-mobile-ffi (release, arm64-v8a + armeabi-v7a + x86_64)"
   cargo ndk \
+    --platform 26 \
     -t arm64-v8a \
     -t armeabi-v7a \
     -t x86_64 \
@@ -44,11 +55,25 @@ if [ "$MODE" = "release" ]; then
     --language kotlin \
     --out-dir "$KOTLIN_OUT"
 
-  echo "==> Assembling release APK"
-  (cd apps/android && gradle assembleRelease)
+  echo "==> Assembling unsigned release APK"
+  GRADLE_ARGS=()
+  if [[ -n "${VERRE_VERSION_NAME:-}" ]]; then
+    GRADLE_ARGS+=("-PverreVersionName=${VERRE_VERSION_NAME}")
+  fi
+  if [[ -n "${VERRE_VERSION_CODE:-}" ]]; then
+    GRADLE_ARGS+=("-PverreVersionCode=${VERRE_VERSION_CODE}")
+  fi
+  (cd apps/android && SKIP_GRADLE_RELEASE_SIGNING=true gradle assembleRelease "${GRADLE_ARGS[@]}")
+
+  UNSIGNED_APK="$ROOT_DIR/apps/android/app/build/outputs/apk/release/app-release-unsigned.apk"
+  SIGNED_APK="$ROOT_DIR/apps/android/app/build/outputs/apk/release/app-release.apk"
+  "$ROOT_DIR/scripts/sign-android.sh" "$UNSIGNED_APK" "$SIGNED_APK"
+  rm -f "$UNSIGNED_APK"
+  echo "==> Done! Signed release APK: $SIGNED_APK"
 else
   echo "==> Building verre-mobile-ffi (debug, arm64-v8a)"
   cargo ndk \
+    --platform 26 \
     -t arm64-v8a \
     -o "$JNI_OUT" \
     build -p verre-mobile-ffi
@@ -64,6 +89,5 @@ else
 
   echo "==> Assembling debug APK"
   (cd apps/android && gradle assembleDebug)
+  echo "==> Done! Debug APK: $ROOT_DIR/apps/android/app/build/outputs/apk/debug/app-debug.apk"
 fi
-
-echo "==> Done! APK output is under apps/android/app/build/outputs/apk/"

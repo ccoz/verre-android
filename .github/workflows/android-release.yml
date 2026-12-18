@@ -179,13 +179,9 @@ jobs:
 
       - name: Build Android APKs
         working-directory: apps/android
-        env:
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [[ "${{ steps.signing.outputs.has_release_key }}" == "true" ]]; then
-            gradle assembleRelease assembleDebug \
+            SKIP_GRADLE_RELEASE_SIGNING=true gradle assembleRelease assembleDebug \
               -PverreVersionName="${{ steps.version.outputs.name }}" \
               -PverreVersionCode="${{ steps.version.outputs.code }}"
           else
@@ -194,22 +190,31 @@ jobs:
               -PverreVersionCode="${{ steps.version.outputs.code }}"
           fi
 
-      - name: Verify release APK signature
+      - name: Align, sign (V1+V2+V3), and verify release APK
         if: steps.signing.outputs.has_release_key == 'true'
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          "${ANDROID_HOME}/build-tools/35.0.0/apksigner" verify --verbose --Werr --print-certs \
+          chmod +x scripts/sign-android.sh
+          ./scripts/sign-android.sh \
+            apps/android/app/build/outputs/apk/release/app-release-unsigned.apk \
             apps/android/app/build/outputs/apk/release/app-release.apk
+          rm -f apps/android/app/build/outputs/apk/release/app-release-unsigned.apk
 
       - name: Stage APK outputs and checksums
         run: |
-          mkdir -p dist
+          mkdir -p dist dist-release
           TAG="${{ steps.version.outputs.tag }}"
           if [[ "${{ steps.signing.outputs.has_release_key }}" == "true" ]]; then
             cp apps/android/app/build/outputs/apk/release/app-release.apk "dist/verre-android-${TAG}-release.apk"
+            cp apps/android/app/build/outputs/apk/release/app-release.apk "dist-release/verre-android-${TAG}-release.apk"
+            (cd dist-release && sha256sum *.apk > SHA256SUMS.txt)
           fi
           cp apps/android/app/build/outputs/apk/debug/app-debug.apk "dist/verre-android-${TAG}-debug.apk"
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
-          ls -lh dist/
+          ls -lh dist/ dist-release/
 
       - name: Upload APK build artifacts
         uses: actions/upload-artifact@v4
@@ -225,5 +230,5 @@ jobs:
           name: Verre Android ${{ steps.version.outputs.tag }}
           generate_release_notes: true
           files: |
-            dist/*.apk
-            dist/SHA256SUMS.txt
+            dist-release/*.apk
+            dist-release/SHA256SUMS.txt

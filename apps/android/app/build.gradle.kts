@@ -13,20 +13,22 @@ val customKeystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")?.takeIf 
 val customKeyAlias = System.getenv("ANDROID_KEY_ALIAS")?.takeIf { it.isNotBlank() }
 val customKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
 val requireReleaseSigning = System.getenv("REQUIRE_RELEASE_SIGNING").equals("true", ignoreCase = true)
+val skipGradleReleaseSigning = System.getenv("SKIP_GRADLE_RELEASE_SIGNING").equals("true", ignoreCase = true)
 
-val hasReleaseSigning = customKeystorePath != null &&
+val hasReleaseSigning = !skipGradleReleaseSigning &&
+    customKeystorePath != null &&
     customKeystorePassword != null &&
     customKeyAlias != null &&
     customKeyPassword != null
 
-if (customKeystorePath != null && !hasReleaseSigning) {
+if (!skipGradleReleaseSigning && customKeystorePath != null && !hasReleaseSigning) {
     throw GradleException(
         "Incomplete release signing config: ANDROID_KEYSTORE_PATH is set, so ANDROID_KEYSTORE_PASSWORD, " +
             "ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD must all be provided."
     )
 }
 
-if (requireReleaseSigning && !hasReleaseSigning) {
+if (!skipGradleReleaseSigning && requireReleaseSigning && !hasReleaseSigning) {
     throw GradleException(
         "Release signing is required (REQUIRE_RELEASE_SIGNING=true), but GitHub Secrets / env vars " +
             "(ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD) are missing."
@@ -56,9 +58,9 @@ android {
                 storePassword = customKeystorePassword!!
                 keyAlias = customKeyAlias!!
                 keyPassword = customKeyPassword!!
-                // minSdk is 26 (Android 8.0+): V2+V3 protects the entire APK cleanly without
-                // V1 JAR manifest-order inconsistencies or unprotected META-INF/*.version warnings.
-                enableV1Signing = false
+                // Sign with V1 + V2 + V3 so both Android 8+ (V2/V3) and OEM certificate scanners
+                // that inspect META-INF/*.RSA (V1) verify the developer certificate cleanly.
+                enableV1Signing = true
                 enableV2Signing = true
                 enableV3Signing = true
             }
@@ -69,6 +71,9 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            vcsInfo {
+                include = false
+            }
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
