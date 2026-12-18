@@ -48,6 +48,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AlternateEmail
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
@@ -60,18 +61,19 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -106,12 +108,14 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.verre.mobile.data.AudioRecorder
 import dev.verre.mobile.data.SessionUiState
 import dev.verre.mobile.data.VerreSessionManager
 import dev.verre.mobile.ffi.FfiConfigCategory
 import dev.verre.mobile.ffi.FfiConfigOption
 import dev.verre.mobile.ffi.FfiConnectionState
+import dev.verre.mobile.ffi.FfiGitStatus
 import dev.verre.mobile.ffi.FfiImageAttachment
 import dev.verre.mobile.ffi.FfiInteractionRequest
 import dev.verre.mobile.ffi.FfiItemKind
@@ -127,17 +131,21 @@ import dev.verre.mobile.ui.components.DiffStats
 import dev.verre.mobile.ui.components.MdLinkTarget
 import dev.verre.mobile.ui.components.UsageDetailsSheet
 import dev.verre.mobile.ui.components.VerreAgentBadge
+import dev.verre.mobile.ui.components.VerreBottomSheet
 import dev.verre.mobile.ui.components.VerreButton
 import dev.verre.mobile.ui.components.VerreButtonStyle
 import dev.verre.mobile.ui.components.VerreCard
-import dev.verre.mobile.ui.components.VerreCircleIconButton
 import dev.verre.mobile.ui.components.VerreDiffBlock
 import dev.verre.mobile.ui.components.VerreDrawerIcon
-import dev.verre.mobile.ui.components.VerreFolderIcon
+import dev.verre.mobile.ui.components.VerreDropdownMenu
+import dev.verre.mobile.ui.components.VerreGhostIconButton
 import dev.verre.mobile.ui.components.VerreHairlineDivider
 import dev.verre.mobile.ui.components.VerreInputField
 import dev.verre.mobile.ui.components.VerreMarkdown
+import dev.verre.mobile.ui.components.VerreMenuDivider
+import dev.verre.mobile.ui.components.VerreMenuItem
 import dev.verre.mobile.ui.components.VerreOptionPickerSheet
+import dev.verre.mobile.ui.components.VerreProjectMonogram
 import dev.verre.mobile.ui.components.VerreTerminalBlock
 import dev.verre.mobile.ui.components.VerreTopBar
 import dev.verre.mobile.ui.components.computeDiffStats
@@ -273,7 +281,7 @@ private suspend fun loadImageAttachmentFromUri(
     }.getOrNull()
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ConversationScreen(
     threadId: String,
@@ -318,6 +326,7 @@ fun ConversationScreen(
     var fileSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var agentMentionTargets by remember { mutableStateOf<List<FfiMentionTarget>>(emptyList()) }
     var loadedMentionKey by remember { mutableStateOf<String?>(null) }
+    var headerGitStatus by remember(threadId) { mutableStateOf<FfiGitStatus?>(null) }
 
     val timeline: FfiThreadTimeline? = uiState.timelines[threadId]
     val thread = timeline?.thread ?: uiState.threads.firstOrNull { it.id == threadId }
@@ -360,6 +369,14 @@ fun ConversationScreen(
         loading = true
         sessionManager.openThread(threadId)
         loading = false
+    }
+
+    // Lightly refresh git diff summary for the Desktop-style header chip (± N +A -D) on open and turn end.
+    LaunchedEffect(thread?.cwd, isRunning) {
+        val cwd = thread?.cwd?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        if (!isRunning) {
+            sessionManager.gitStatus(cwd).onSuccess { headerGitStatus = it }
+        }
     }
 
     DisposableEffect(threadId) {
@@ -471,91 +488,70 @@ fun ConversationScreen(
     }
     val isHostOnline = uiState.connectionState is FfiConnectionState.Connected
 
+    val gitChangeCount = headerGitStatus?.files?.size ?: 0
+    val gitAdds = remember(headerGitStatus) {
+        headerGitStatus?.files?.sumOf { it.additions?.toInt() ?: 0 } ?: 0
+    }
+    val gitDels = remember(headerGitStatus) {
+        headerGitStatus?.files?.sumOf { it.deletions?.toInt() ?: 0 } ?: 0
+    }
+
     Scaffold(
         containerColor = c.canvas,
         topBar = {
             VerreTopBar(
                 backgroundColor = c.canvas,
-                showDivider = scrolled,
+                showDivider = true,
                 leading = {
-                    VerreCircleIconButton(
+                    VerreGhostIconButton(
                         icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                         contentDescription = "Back",
-                        size = 40.dp,
+                        tint = c.ink,
                         iconSize = 22.dp,
                         onClick = onBack,
                     )
                 },
                 title = {
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center,
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { showOverflowMenu = true }
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { showOverflowMenu = true }
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        // Breadcrumb row matching Verre Desktop: [AgentIcon] [live dot] [Monogram project]
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Text(
-                                    text = thread?.title?.ifBlank { "Untitled conversation" } ?: "Conversation",
-                                    style = VerreType.navTitle,
-                                    color = c.ink,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false),
-                                )
+                            VerreAgentBadge(agentId = thread?.agentId, size = 14.dp)
+                            val liveDotColor = when {
+                                isRunning -> c.control
+                                thread?.status == FfiThreadStatus.AWAITING_INPUT -> c.attentionDot
+                                thread?.live == true -> c.online
+                                else -> Color.Transparent
+                            }
+                            if (liveDotColor != Color.Transparent) {
                                 Box(
                                     modifier = Modifier
-                                        .size(19.dp)
+                                        .size(6.dp)
                                         .clip(CircleShape)
-                                        .background(c.subtle),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.KeyboardArrowDown,
-                                        contentDescription = "Conversation actions",
-                                        tint = c.ink3,
-                                        modifier = Modifier.size(13.dp),
-                                    )
-                                }
+                                        .background(liveDotColor),
+                                )
                             }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                if (isRunning) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(c.control),
-                                    )
-                                } else if (thread?.status == FfiThreadStatus.AWAITING_INPUT) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(c.attentionDot),
-                                    )
-                                }
-                                if (folderDisplayName != null) {
-                                    VerreFolderIcon(size = 13.dp)
-                                }
+                            if (folderDisplayName != null) {
+                                VerreProjectMonogram(name = folderDisplayName, size = 14.dp)
                                 Text(
-                                    text = buildString {
-                                        if (folderDisplayName != null) {
-                                            append(folderDisplayName)
-                                            append(" · ")
-                                        }
-                                        append(hostDisplayName)
-                                    },
+                                    text = folderDisplayName,
+                                    style = VerreType.caption,
+                                    color = c.ink3,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            } else {
+                                Text(
+                                    text = hostDisplayName,
                                     style = VerreType.caption,
                                     color = c.ink3,
                                     maxLines = 1,
@@ -563,14 +559,66 @@ fun ConversationScreen(
                                 )
                             }
                         }
-
-                        DropdownMenu(
+                        Text(
+                            text = thread?.title?.ifBlank { "Untitled conversation" } ?: "Conversation",
+                            style = VerreType.navTitle.copy(fontSize = 15.5.sp),
+                            color = c.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                },
+                actions = {
+                    if (!thread?.cwd.isNullOrBlank()) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { showWorkspaceSheet = true }
+                                .padding(horizontal = 7.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (gitChangeCount > 0) {
+                                Text(
+                                    text = "± $gitChangeCount",
+                                    style = VerreType.caption.tabular.copy(fontWeight = FontWeight.Medium),
+                                    color = c.ink2,
+                                )
+                                if (gitAdds > 0) {
+                                    Text(
+                                        text = "+$gitAdds",
+                                        style = VerreType.caption.tabular,
+                                        color = c.diffAddText,
+                                    )
+                                }
+                                if (gitDels > 0) {
+                                    Text(
+                                        text = "-$gitDels",
+                                        style = VerreType.caption.tabular,
+                                        color = c.diffDelText,
+                                    )
+                                }
+                            } else {
+                                VerreDrawerIcon(size = 17.dp, tint = c.ink2)
+                            }
+                        }
+                    }
+                    Box {
+                        VerreGhostIconButton(
+                            icon = Icons.Default.MoreHoriz,
+                            contentDescription = "Conversation actions",
+                            tint = c.ink2,
+                            size = 34.dp,
+                            iconSize = 19.dp,
+                            onClick = { showOverflowMenu = true },
+                        )
+                        VerreDropdownMenu(
                             expanded = showOverflowMenu,
                             onDismissRequest = { showOverflowMenu = false },
-                            containerColor = c.card,
                         ) {
-                            DropdownMenuItem(
-                                text = { Text("Raw wire log", style = VerreType.body, color = c.ink) },
+                            VerreMenuItem(
+                                text = "Raw wire log",
+                                icon = Icons.Default.Terminal,
                                 onClick = {
                                     showOverflowMenu = false
                                     scope.launch {
@@ -583,8 +631,9 @@ fun ConversationScreen(
                                 },
                             )
                             if (agent?.forkWhole == true && !isRunning) {
-                                DropdownMenuItem(
-                                    text = { Text("Fork conversation", style = VerreType.body, color = c.ink) },
+                                VerreMenuItem(
+                                    text = "Fork conversation",
+                                    icon = Icons.AutoMirrored.Filled.CallSplit,
                                     onClick = {
                                         showOverflowMenu = false
                                         scope.launch {
@@ -595,14 +644,9 @@ fun ConversationScreen(
                                 )
                             }
                             if (thread != null) {
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            if (thread.pinned) "Unpin" else "Pin",
-                                            style = VerreType.body,
-                                            color = c.ink,
-                                        )
-                                    },
+                                VerreMenuItem(
+                                    text = if (thread.pinned) "Unpin" else "Pin",
+                                    icon = Icons.Default.PushPin,
                                     onClick = {
                                         showOverflowMenu = false
                                         scope.launch {
@@ -610,8 +654,11 @@ fun ConversationScreen(
                                         }
                                     },
                                 )
-                                DropdownMenuItem(
-                                    text = { Text("Archive", style = VerreType.body, color = c.ink) },
+                                VerreMenuDivider()
+                                VerreMenuItem(
+                                    text = "Archive",
+                                    icon = Icons.Default.Archive,
+                                    muted = true,
                                     onClick = {
                                         showOverflowMenu = false
                                         scope.launch {
@@ -621,8 +668,10 @@ fun ConversationScreen(
                                     },
                                 )
                                 if (thread.live) {
-                                    DropdownMenuItem(
-                                        text = { Text("Detach runtime", style = VerreType.body, color = c.ink2) },
+                                    VerreMenuItem(
+                                        text = "Detach runtime",
+                                        icon = Icons.Default.LinkOff,
+                                        muted = true,
                                         onClick = {
                                             showOverflowMenu = false
                                             scope.launch { sessionManager.detachThread(threadId) }
@@ -631,29 +680,6 @@ fun ConversationScreen(
                                 }
                             }
                         }
-                    }
-                },
-                actions = {
-                    if (!thread?.cwd.isNullOrBlank()) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clickable { showWorkspaceSheet = true },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(c.card)
-                                    .border(0.75.dp, c.line, CircleShape),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                VerreDrawerIcon(size = 18.dp, tint = c.ink)
-                            }
-                        }
-                    } else {
-                        Spacer(Modifier.size(42.dp))
                     }
                 },
             )
@@ -926,16 +952,16 @@ fun ConversationScreen(
 
                     Surface(
                         color = c.composerCard,
-                        shape = RoundedCornerShape(26.dp),
-                        border = BorderStroke(0.75.dp, c.line),
-                        shadowElevation = if (c.isDark) 0.dp else 2.dp,
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.dp, c.line),
+                        shadowElevation = if (c.isDark) 0.dp else 1.5.dp,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                .padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 9.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             // Attached image thumbnails & @file chips
                             if (attachedImages.isNotEmpty() || attachedFiles.isNotEmpty()) {
@@ -1064,22 +1090,14 @@ fun ConversationScreen(
                                                 modifier = Modifier.size(20.dp),
                                             )
                                         }
-                                        DropdownMenu(
+                                        VerreDropdownMenu(
                                             expanded = showComposerAddMenu,
                                             onDismissRequest = { showComposerAddMenu = false },
-                                            containerColor = c.card,
                                         ) {
                                             if (agent?.imageInput == true) {
-                                                DropdownMenuItem(
-                                                    leadingIcon = {
-                                                        Icon(
-                                                            Icons.Default.AddPhotoAlternate,
-                                                            contentDescription = null,
-                                                            tint = c.ink2,
-                                                            modifier = Modifier.size(18.dp),
-                                                        )
-                                                    },
-                                                    text = { Text("Attach image", style = VerreType.body, color = c.ink) },
+                                                VerreMenuItem(
+                                                    text = "Attach image",
+                                                    icon = Icons.Default.AddPhotoAlternate,
                                                     onClick = {
                                                         showComposerAddMenu = false
                                                         photoPickerLauncher.launch(
@@ -1091,16 +1109,9 @@ fun ConversationScreen(
                                                 )
                                             }
                                             if (!thread?.cwd.isNullOrBlank()) {
-                                                DropdownMenuItem(
-                                                    leadingIcon = {
-                                                        Icon(
-                                                            Icons.Default.AlternateEmail,
-                                                            contentDescription = null,
-                                                            tint = c.ink2,
-                                                            modifier = Modifier.size(18.dp),
-                                                        )
-                                                    },
-                                                    text = { Text("Mention file (@)", style = VerreType.body, color = c.ink) },
+                                                VerreMenuItem(
+                                                    text = "Mention file (@)",
+                                                    icon = Icons.Default.AlternateEmail,
                                                     onClick = {
                                                         showComposerAddMenu = false
                                                         val sep = if (draftText.isEmpty() || draftText.last().isWhitespace()) "" else " "
@@ -1109,16 +1120,9 @@ fun ConversationScreen(
                                                 )
                                             }
                                             if (!timeline?.commands.isNullOrEmpty()) {
-                                                DropdownMenuItem(
-                                                    leadingIcon = {
-                                                        Icon(
-                                                            Icons.Default.Terminal,
-                                                            contentDescription = null,
-                                                            tint = c.ink2,
-                                                            modifier = Modifier.size(18.dp),
-                                                        )
-                                                    },
-                                                    text = { Text("Slash command (/)", style = VerreType.body, color = c.ink) },
+                                                VerreMenuItem(
+                                                    text = "Slash command (/)",
+                                                    icon = Icons.Default.Terminal,
                                                     onClick = {
                                                         showComposerAddMenu = false
                                                         draftText = if (draftText.isBlank()) "/" else draftText
@@ -1128,41 +1132,27 @@ fun ConversationScreen(
                                         }
                                     }
 
-                                    // Display active danger/mode first like the reference bar, then model, thought level, others
-                                    val displayOptions = remember(primaryOptions) {
-                                        val dangerFirst = primaryOptions.filter { opt ->
-                                            val ch = opt.choices.firstOrNull { it.value == opt.currentValue }
-                                            isDangerChoice(opt, ch)
-                                        }
-                                        val rest = primaryOptions.filterNot { it in dangerFirst }
-                                        dangerFirst + rest
-                                    }
-
-                                    displayOptions.forEach { option ->
+                                    // Desktop canonical order: Model -> Thought level -> Modes/Approval (amber warning for permissive choices)
+                                    primaryOptions.forEach { option ->
                                         val activeChoice =
                                             option.choices.firstOrNull { it.value == option.currentValue }
                                         val danger = isDangerChoice(option, activeChoice)
                                         val isModel = option.category == FfiConfigCategory.MODEL
+                                        val isThought = option.category == FfiConfigCategory.THOUGHT_LEVEL
                                         Row(
                                             modifier = Modifier
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(if (danger) c.dangerTint else Color.Transparent)
+                                                .clip(RoundedCornerShape(8.dp))
                                                 .clickable { activeOptionPicker = option }
-                                                .padding(
-                                                    horizontal = if (danger) 9.dp else 6.dp,
-                                                    vertical = 5.dp,
-                                                ),
+                                                .padding(horizontal = 6.dp, vertical = 5.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                                         ) {
-                                            if (isModel) {
-                                                VerreAgentBadge(agentId = thread?.agentId, size = 16.dp)
-                                            } else if (danger || option.category == FfiConfigCategory.MODE) {
+                                            if (danger || isThought || option.category == FfiConfigCategory.MODE) {
                                                 Icon(
                                                     imageVector = optionCategoryIcon(option, activeChoice),
                                                     contentDescription = null,
-                                                    tint = if (danger) c.danger else c.ink3,
-                                                    modifier = Modifier.size(15.dp),
+                                                    tint = if (danger) c.attention else c.ink3,
+                                                    modifier = Modifier.size(14.dp),
                                                 )
                                             }
                                             Text(
@@ -1172,22 +1162,20 @@ fun ConversationScreen(
                                                     fontWeight = if (isModel || danger) FontWeight.Medium else FontWeight.Normal,
                                                 ),
                                                 color = when {
-                                                    danger -> c.danger
+                                                    danger -> c.attention
                                                     isModel -> c.ink
                                                     else -> c.ink2
                                                 },
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.widthIn(max = if (isModel) 118.dp else 130.dp),
+                                                modifier = Modifier.widthIn(max = if (isModel) 132.dp else 118.dp),
                                             )
-                                            if (!danger && !isModel) {
-                                                Icon(
-                                                    imageVector = Icons.Default.KeyboardArrowDown,
-                                                    contentDescription = null,
-                                                    tint = c.faint,
-                                                    modifier = Modifier.size(14.dp),
-                                                )
-                                            }
+                                            Icon(
+                                                imageVector = Icons.Default.KeyboardArrowDown,
+                                                contentDescription = null,
+                                                tint = if (danger) c.attention.copy(alpha = 0.7f) else c.faint,
+                                                modifier = Modifier.size(13.dp),
+                                            )
                                         }
                                     }
 
@@ -1458,10 +1446,7 @@ fun ConversationScreen(
     }
 
     if (showRawLogSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showRawLogSheet = false },
-            containerColor = c.card,
-        ) {
+        VerreBottomSheet(onDismissRequest = { showRawLogSheet = false }) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1492,10 +1477,7 @@ fun ConversationScreen(
         val (_, extraOptions) = remember(timeline?.options) {
             partitionConfigOptions(timeline?.options.orEmpty())
         }
-        ModalBottomSheet(
-            onDismissRequest = { showExtraOptionsSheet = false },
-            containerColor = c.card,
-        ) {
+        VerreBottomSheet(onDismissRequest = { showExtraOptionsSheet = false }) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1600,34 +1582,67 @@ private fun WorkGroupRow(
         }
     }
     var expanded by remember(steps.first().id) { mutableStateOf(false) }
+    val summaryText = remember(steps, active) {
+        var commands = 0
+        var edits = 0
+        var reads = 0
+        var otherTools = 0
+        steps.forEach { step ->
+            val tool = (step.kind as? FfiItemKind.ToolCall)?.tool ?: return@forEach
+            when (tool.kind) {
+                "execute" -> commands++
+                "edit", "delete", "move" -> edits++
+                "read" -> reads++
+                else -> otherTools++
+            }
+        }
+        buildList {
+            add(if (active) "Working · ${steps.size} steps" else "Worked · ${steps.size} steps")
+            if (commands > 0) add("Ran $commands ${if (commands == 1) "command" else "commands"}")
+            if (edits > 0) add("Edited $edits ${if (edits == 1) "file" else "files"}")
+            if (reads > 0) add("Read $reads ${if (reads == 1) "file" else "files"}")
+            if (otherTools > 0) add("$otherTools web/MCP ${if (otherTools == 1) "call" else "calls"}")
+        }.joinToString(" · ")
+    }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
+                .fillMaxWidth()
                 .clip(RoundedCornerShape(8.dp))
                 .clickable { expanded = !expanded }
                 .padding(vertical = 4.dp, horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (active) {
                 Box(
                     modifier = Modifier
-                        .size(6.dp)
+                        .size(7.dp)
                         .clip(CircleShape)
                         .background(c.control),
                 )
+            } else {
+                Icon(
+                    imageVector = Icons.Outlined.Layers,
+                    contentDescription = null,
+                    tint = c.ink3,
+                    modifier = Modifier.size(15.dp),
+                )
             }
             Text(
-                text = if (active) "Working · ${steps.size} steps" else "Worked · ${steps.size} steps",
+                text = summaryText,
                 style = VerreType.facts,
-                color = c.ink3,
+                color = c.ink2,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
             Icon(
                 imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ChevronRight,
                 contentDescription = null,
                 tint = c.faint,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(15.dp),
             )
         }
 
@@ -1968,13 +1983,8 @@ private fun SingleTimelineItem(
             ) {
                 Surface(
                     color = c.userBubble,
-                    shape = RoundedCornerShape(
-                        topStart = 18.dp,
-                        topEnd = 18.dp,
-                        bottomStart = 18.dp,
-                        bottomEnd = 6.dp,
-                    ),
-                    modifier = Modifier.widthIn(max = 310.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.widthIn(max = 315.dp),
                 ) {
                     SelectionContainer {
                         Text(
@@ -2056,17 +2066,50 @@ private fun SingleTimelineItem(
 
         is FfiItemKind.Notice -> {
             val isErr = kind.level == "error"
-            VerreCard(
-                backgroundColor = if (isErr) c.dangerTint else c.subtle,
-                borderColor = if (isErr) c.dangerBorder else c.lineSubtle,
-                cornerRadius = 12.dp,
-                padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+            val isWarn = kind.level == "warning" ||
+                kind.text.contains("compact", ignoreCase = true) ||
+                kind.text.contains("context", ignoreCase = true)
+            if (isErr) {
+                VerreCard(
+                    backgroundColor = c.dangerTint,
+                    borderColor = c.dangerBorder,
+                    cornerRadius = 12.dp,
+                    padding = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = kind.text,
+                        style = VerreType.facts,
+                        color = c.danger,
+                    )
+                }
+            } else if (isWarn) {
+                // Sleek inline amber notice matching Verre Desktop's compaction warning row
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 3.dp, horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.WarningAmber,
+                        contentDescription = null,
+                        tint = c.attention,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                        text = kind.text,
+                        style = VerreType.facts,
+                        color = c.attention,
+                    )
+                }
+            } else {
                 Text(
                     text = kind.text,
                     style = VerreType.facts,
-                    color = if (isErr) c.danger else c.ink2,
+                    color = c.ink3,
+                    modifier = Modifier.padding(vertical = 2.dp, horizontal = 2.dp),
                 )
             }
         }
@@ -2082,8 +2125,13 @@ private fun SingleTimelineItem(
             }
             val meta = buildList {
                 kind.durationMs?.let { ms ->
-                    val secs = ms.toDouble() / 1000.0
-                    add(if (secs >= 10.0) "${secs.roundToInt()}s" else "${"%.1f".format(secs)}s")
+                    val totalSecs = (ms.toDouble() / 1000.0).roundToInt()
+                    val formatted = when {
+                        totalSecs >= 60 -> "${totalSecs / 60}m ${totalSecs % 60}s"
+                        totalSecs >= 10 -> "${totalSecs}s"
+                        else -> "${"%.1f".format(ms.toDouble() / 1000.0)}s"
+                    }
+                    add(formatted)
                 }
                 if (kind.stopReason != "end_turn") add(kind.stopReason)
             }.joinToString(" · ")

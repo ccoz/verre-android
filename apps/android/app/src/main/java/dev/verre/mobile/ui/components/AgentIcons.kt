@@ -47,10 +47,127 @@ import androidx.compose.ui.unit.sp
 import androidx.core.graphics.PathParser
 import androidx.core.graphics.createBitmap
 import dev.verre.mobile.ui.theme.VerrePalette
+import java.text.Normalizer
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+
+private val PROJECT_MONOGRAM_LIGHT = listOf(
+    Color(0xFFDC2626), // red-600
+    Color(0xFFEA580C), // orange-600
+    Color(0xFFB45309), // amber-700
+    Color(0xFF4D7C0F), // lime-700
+    Color(0xFF15803D), // green-700
+    Color(0xFF047857), // emerald-700
+    Color(0xFF0F766E), // teal-700
+    Color(0xFF0E7490), // cyan-700
+    Color(0xFF0369A1), // sky-700
+    Color(0xFF2563EB), // blue-600
+    Color(0xFF4F46E5), // indigo-600
+    Color(0xFF7C3AED), // violet-600
+    Color(0xFF9333EA), // purple-600
+    Color(0xFFC026D3), // fuchsia-600
+    Color(0xFFDB2777), // pink-600
+    Color(0xFFE11D48), // rose-600
+)
+
+private val PROJECT_MONOGRAM_DARK = listOf(
+    Color(0xFFF87171), // red-400
+    Color(0xFFFB923C), // orange-400
+    Color(0xFFFBBF24), // amber-400
+    Color(0xFFA3E635), // lime-400
+    Color(0xFF4ADE80), // green-400
+    Color(0xFF34D399), // emerald-400
+    Color(0xFF2DD4BF), // teal-400
+    Color(0xFF22D3EE), // cyan-400
+    Color(0xFF38BDF8), // sky-400
+    Color(0xFF60A5FA), // blue-400
+    Color(0xFF818CF8), // indigo-400
+    Color(0xFFA78BFA), // violet-400
+    Color(0xFFC084FC), // purple-400
+    Color(0xFFE879F9), // fuchsia-400
+    Color(0xFFF472B6), // pink-400
+    Color(0xFFFB7185), // rose-400
+)
+
+private fun projectMonogramGlyph(name: String): String {
+    val normalized = Normalizer.normalize(name, Normalizer.Form.NFKC).trim()
+    val first = normalized.firstOrNull { it.isLetterOrDigit() } ?: return "P"
+    return first.toString().uppercase(Locale.ROOT)
+}
+
+private fun projectMonogramColor(name: String, isDark: Boolean): Color {
+    val seed = Normalizer.normalize(name, Normalizer.Form.NFKC).trim().lowercase(Locale.US)
+        .ifEmpty { "project" }
+    val palette = if (isDark) PROJECT_MONOGRAM_DARK else PROJECT_MONOGRAM_LIGHT
+    var index = 0
+    for (ch in seed) {
+        index = ((index * 31) + ch.code).mod(palette.size)
+    }
+    return palette[index]
+}
+
+/**
+ * Deterministic tinted rounded-square project initial badge matching Verre Desktop's
+ * `ProjectMonogram` (e.g. teal `V`, sky `A`, fuchsia `F`).
+ */
+@Composable
+fun VerreProjectMonogram(
+    name: String,
+    size: Dp = 18.dp,
+    modifier: Modifier = Modifier,
+) {
+    val c = VerrePalette.colors
+    val glyph = remember(name) { projectMonogramGlyph(name) }
+    val color = remember(name, c.isDark) { projectMonogramColor(name, c.isDark) }
+    val shape = RoundedCornerShape(size * 0.28f)
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(shape)
+            .background(color.copy(alpha = 0.16f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = glyph,
+            color = color,
+            fontSize = (size.value * 0.62f).sp,
+            fontWeight = FontWeight.SemiBold,
+            lineHeight = (size.value * 0.72f).sp,
+        )
+    }
+}
+
+/**
+ * Minimal Verre glass prism brand mark matching the Desktop sidebar top-left logo.
+ */
+@Composable
+fun VerreBrandMark(
+    size: Dp = 18.dp,
+    tint: Color = VerrePalette.colors.ink,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val stroke = (this.size.minDimension * 0.105f).coerceAtLeast(1.3.dp.toPx())
+        val cx = this.size.width / 2f
+        val cy = this.size.height / 2f
+        val r = this.size.minDimension * 0.42f
+        drawCircle(
+            color = tint,
+            radius = r,
+            center = Offset(cx, cy),
+            style = Stroke(width = stroke),
+        )
+        drawCircle(
+            color = tint.copy(alpha = 0.45f),
+            radius = r * 0.46f,
+            center = Offset(cx, cy),
+            style = Stroke(width = stroke * 0.85f),
+        )
+    }
+}
 
 /**
  * Sky-blue rounded folder icon matching the reference macOS/iOS project & breadcrumb folder glyph.

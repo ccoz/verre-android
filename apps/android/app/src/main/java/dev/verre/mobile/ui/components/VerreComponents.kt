@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,10 +38,15 @@ import androidx.compose.material.icons.automirrored.filled.WrapText
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -85,14 +91,14 @@ enum class VerreButtonStyle {
 }
 
 /**
- * Clean floating grouped card with whisper-thin hairline border and 18.dp radius.
+ * Clean floating grouped card with whisper-thin hairline border matching Verre Desktop radii.
  */
 @Composable
 fun VerreCard(
     modifier: Modifier = Modifier,
     backgroundColor: Color = VerrePalette.colors.card,
-    borderColor: Color = VerrePalette.colors.lineSubtle,
-    cornerRadius: Dp = 18.dp,
+    borderColor: Color = VerrePalette.colors.line,
+    cornerRadius: Dp = 14.dp,
     padding: PaddingValues = PaddingValues(14.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -101,10 +107,155 @@ fun VerreCard(
         modifier = modifier,
         shape = shape,
         color = backgroundColor,
-        border = BorderStroke(0.5.dp, borderColor),
+        border = BorderStroke(0.75.dp, borderColor),
         shadowElevation = if (VerrePalette.colors.isDark) 0.dp else 0.75.dp,
     ) {
         Column(modifier = Modifier.padding(padding), content = content)
+    }
+}
+
+/**
+ * Unified Verre popup dropdown menu matching Verre Desktop's bordered surface menus.
+ */
+@Composable
+fun VerreDropdownMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val c = VerrePalette.colors
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        containerColor = c.raised,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(0.75.dp, c.line),
+        shadowElevation = if (c.isDark) 6.dp else 4.dp,
+        modifier = modifier.widthIn(min = 176.dp),
+        content = content,
+    )
+}
+
+/**
+ * Consistent menu row used across all Verre overflow & context menus.
+ */
+@Composable
+fun VerreMenuItem(
+    text: String,
+    onClick: () -> Unit,
+    icon: ImageVector? = null,
+    destructive: Boolean = false,
+    muted: Boolean = false,
+) {
+    val c = VerrePalette.colors
+    val contentColor = when {
+        destructive -> c.danger
+        muted -> c.ink2
+        else -> c.ink
+    }
+    DropdownMenuItem(
+        leadingIcon = if (icon != null) {
+            {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (destructive) c.danger else c.ink3,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+        } else {
+            null
+        },
+        text = {
+            Text(
+                text = text,
+                style = VerreType.body,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
+        onClick = onClick,
+    )
+}
+
+/**
+ * Hairline separator between menu groups (e.g. before destructive Remove / Archive actions).
+ */
+@Composable
+fun VerreMenuDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(vertical = 4.dp),
+        thickness = 0.5.dp,
+        color = VerrePalette.colors.lineSubtle,
+    )
+}
+
+/**
+ * Unified Verre bottom sheet with consistent raised surface, subtle drag handle, and 20.dp top corners.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun VerreBottomSheet(
+    onDismissRequest: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val c = VerrePalette.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        sheetState = sheetState,
+        containerColor = c.card,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp, bottom = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 34.dp, height = 4.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(c.lineStrong),
+                )
+            }
+        },
+        content = content,
+    )
+}
+
+/**
+ * Calm borderless icon button matching Verre Desktop's header and sidebar utility buttons.
+ */
+@Composable
+fun VerreGhostIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = VerrePalette.colors.ink2,
+    size: Dp = 36.dp,
+    iconSize: Dp = 19.dp,
+    enabled: Boolean = true,
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(9.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .alpha(if (enabled) 1f else 0.4f),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(iconSize),
+        )
     }
 }
 
@@ -635,29 +786,71 @@ private fun MarkdownTableCard(
         table.rows.maxOfOrNull { it.size } ?: 0,
     ).coerceAtLeast(1)
 
-    Column(
+    // Estimate natural width per column so compact 2-column tables (e.g. Direction | Meaning)
+    // fill the mobile width proportionally without awkward horizontal scrolling.
+    val colMaxChars = remember(table, colCount) {
+        IntArray(colCount) { col ->
+            val headerLen = table.headers.getOrNull(col)?.length ?: 0
+            val bodyLen = table.rows.maxOfOrNull { it.getOrNull(col)?.length ?: 0 } ?: 0
+            maxOf(headerLen, bodyLen, 4)
+        }
+    }
+    val fitWidth = colCount <= 2
+
+    val copyMarkdown: () -> Unit = {
+        val md = buildString {
+            append("| ").append(table.headers.joinToString(" | ")).append(" |\n")
+            append("| ").append(List(colCount) { "---" }.joinToString(" | ")).append(" |\n")
+            table.rows.forEach { row ->
+                append("| ").append(row.joinToString(" | ")).append(" |\n")
+            }
+        }
+        clipboard.setText(AnnotatedString(md.trimEnd()))
+        copied = true
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(c.card)
-            .border(0.5.dp, c.line, RoundedCornerShape(12.dp)),
+            .background(c.codeBlock)
+            .border(0.75.dp, c.line, RoundedCornerShape(12.dp)),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+            modifier = if (fitWidth) {
+                Modifier.fillMaxWidth()
+            } else {
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+            },
         ) {
             // Header row
             Row(
-                modifier = Modifier.background(c.subtle),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(c.card),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 for (col in 0 until colCount) {
                     val cell = table.headers.getOrNull(col).orEmpty()
-                    Box(
-                        modifier = Modifier
-                            .width(140.dp)
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                    ) {
+                    val cellMod = if (fitWidth) {
+                        val w = colMaxChars[col].coerceIn(6, 36).toFloat()
+                        Modifier
+                            .weight(w)
+                            .padding(
+                                start = 12.dp,
+                                end = if (col == colCount - 1) 34.dp else 10.dp,
+                                top = 9.dp,
+                                bottom = 9.dp,
+                            )
+                    } else {
+                        val dpWidth = (colMaxChars[col] * 8 + 28).coerceIn(96, 210).dp
+                        Modifier
+                            .width(dpWidth)
+                            .padding(horizontal = 12.dp, vertical = 9.dp)
+                    }
+                    Box(modifier = cellMod) {
                         Text(
                             text = remember(cell, c.isDark) { renderInlineMarkdown(cell, c, onOpenLink) },
                             style = VerreType.facts.copy(fontWeight = FontWeight.SemiBold),
@@ -671,17 +864,23 @@ private fun MarkdownTableCard(
             table.rows.forEachIndexed { rowIdx, row ->
                 if (rowIdx > 0) VerreHairlineDivider()
                 Row(
-                    modifier = Modifier.background(
-                        if (rowIdx % 2 == 1) c.subtle.copy(alpha = 0.35f) else Color.Transparent,
-                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
                 ) {
                     for (col in 0 until colCount) {
                         val cell = row.getOrNull(col).orEmpty()
-                        Box(
-                            modifier = Modifier
-                                .width(140.dp)
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
-                        ) {
+                        val cellMod = if (fitWidth) {
+                            val w = colMaxChars[col].coerceIn(6, 36).toFloat()
+                            Modifier
+                                .weight(w)
+                                .padding(horizontal = 12.dp, vertical = 9.dp)
+                        } else {
+                            val dpWidth = (colMaxChars[col] * 8 + 28).coerceIn(96, 210).dp
+                            Modifier
+                                .width(dpWidth)
+                                .padding(horizontal = 12.dp, vertical = 9.dp)
+                        }
+                        Box(modifier = cellMod) {
                             Text(
                                 text = remember(cell, c.isDark) { renderInlineMarkdown(cell, c, onOpenLink) },
                                 style = VerreType.facts,
@@ -692,43 +891,86 @@ private fun MarkdownTableCard(
                 }
             }
         }
-        VerreHairlineDivider()
-        Row(
+
+        // Unobtrusive copy button anchored top-right of the header row
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.End,
+                .align(Alignment.TopEnd)
+                .padding(top = 5.dp, end = 6.dp)
+                .size(26.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .clickable(onClick = copyMarkdown),
+            contentAlignment = Alignment.Center,
         ) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable {
-                        val md = buildString {
-                            append("| ").append(table.headers.joinToString(" | ")).append(" |\n")
-                            append("| ").append(List(colCount) { "---" }.joinToString(" | ")).append(" |\n")
-                            table.rows.forEach { row ->
-                                append("| ").append(row.joinToString(" | ")).append(" |\n")
-                            }
-                        }
-                        clipboard.setText(AnnotatedString(md.trimEnd()))
-                        copied = true
-                    }
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Icon(
-                    imageVector = if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
-                    contentDescription = "Copy table",
-                    tint = if (copied) c.online else c.faint,
-                    modifier = Modifier.size(12.dp),
-                )
-                Text(
-                    text = if (copied) "Copied" else "Copy table",
-                    style = VerreType.caption,
-                    color = if (copied) c.online else c.faint,
-                )
+            Icon(
+                imageVector = if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
+                contentDescription = "Copy table",
+                tint = if (copied) c.online else c.faint,
+                modifier = Modifier.size(13.dp),
+            )
+        }
+    }
+}
+
+private val CODE_KEYWORDS = setOf(
+    "const", "let", "var", "function", "return", "async", "await", "import", "export", "from",
+    "if", "else", "for", "while", "switch", "case", "break", "continue", "try", "catch", "throw",
+    "new", "class", "interface", "type", "extends", "implements", "typeof", "in", "of",
+    "fun", "val", "object", "data", "sealed", "when", "override", "private", "public", "internal",
+    "pub", "fn", "struct", "enum", "impl", "trait", "match", "use", "mod", "mut", "ref", "self",
+    "def", "lambda", "with", "as", "yield", "pass", "elif", "and", "or", "not",
+    "true", "false", "null", "nil", "undefined", "None", "Some", "Ok", "Err",
+)
+
+private val CODE_TOKEN_REGEX = Regex(
+    """(//[^\n]*|/\*[\s\S]*?\*/|#[^\n]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|\b(\d+(?:\.\d+)?)\b|\b([A-Za-z_][A-Za-z0-9_]*)\b""",
+)
+
+private fun highlightCodeSnippet(
+    code: String,
+    isDark: Boolean,
+    baseColor: Color,
+    commentColor: Color,
+): AnnotatedString {
+    if (code.length > 16_000) return AnnotatedString(code)
+    val kwColor = if (isDark) Color(0xFFC084FC) else Color(0xFF7C3AED)
+    val strColor = if (isDark) Color(0xFF7DD3A8) else Color(0xFF0F766E)
+    val numColor = if (isDark) Color(0xFFFBBF24) else Color(0xFFB45309)
+    val fnColor = if (isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1)
+
+    return buildAnnotatedString {
+        var cursor = 0
+        for (m in CODE_TOKEN_REGEX.findAll(code)) {
+            if (m.range.first > cursor) {
+                pushStyle(SpanStyle(color = baseColor))
+                append(code.substring(cursor, m.range.first))
+                pop()
             }
+            val token = m.value
+            val color = when {
+                m.groups[1] != null -> commentColor
+                m.groups[2] != null -> strColor
+                m.groups[3] != null -> numColor
+                m.groups[4] != null -> {
+                    val nextIdx = m.range.last + 1
+                    val nextChar = if (nextIdx < code.length) code[nextIdx] else ' '
+                    when {
+                        token in CODE_KEYWORDS -> kwColor
+                        nextChar == '(' -> fnColor
+                        else -> baseColor
+                    }
+                }
+                else -> baseColor
+            }
+            pushStyle(SpanStyle(color = color))
+            append(token)
+            pop()
+            cursor = m.range.last + 1
+        }
+        if (cursor < code.length) {
+            pushStyle(SpanStyle(color = baseColor))
+            append(code.substring(cursor))
+            pop()
         }
     }
 }
@@ -747,32 +989,43 @@ private fun CodeBlockCard(language: String?, code: String) {
         }
     }
 
+    val highlighted = remember(code, c.isDark) {
+        highlightCodeSnippet(
+            code = code,
+            isDark = c.isDark,
+            baseColor = c.ink,
+            commentColor = c.faint,
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(c.codeBlock)
-            .border(0.5.dp, c.lineSubtle, RoundedCornerShape(12.dp)),
+            .border(0.75.dp, c.line, RoundedCornerShape(12.dp)),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 4.dp),
+                .background(c.card)
+                .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
                 text = language?.ifBlank { "text" } ?: "text",
                 style = VerreType.monoSmall,
-                color = c.faint,
+                color = c.ink3,
                 modifier = Modifier.weight(1f),
             )
             Box(
                 modifier = Modifier
+                    .size(26.dp)
                     .clip(RoundedCornerShape(6.dp))
                     .background(if (wrapped) c.subtle else Color.Transparent)
-                    .clickable { wrapped = !wrapped }
-                    .padding(horizontal = 5.dp, vertical = 3.dp),
+                    .clickable { wrapped = !wrapped },
+                contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.WrapText,
@@ -781,35 +1034,28 @@ private fun CodeBlockCard(language: String?, code: String) {
                     modifier = Modifier.size(14.dp),
                 )
             }
-            Row(
+            Box(
                 modifier = Modifier
+                    .size(26.dp)
                     .clip(RoundedCornerShape(6.dp))
                     .clickable {
                         clipboard.setText(AnnotatedString(code))
                         copied = true
-                    }
-                    .padding(horizontal = 6.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    },
+                contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
                     contentDescription = "Copy code",
                     tint = if (copied) c.online else c.faint,
-                    modifier = Modifier.size(13.dp),
-                )
-                Text(
-                    text = if (copied) "Copied" else "Copy",
-                    style = VerreType.caption,
-                    color = if (copied) c.online else c.faint,
+                    modifier = Modifier.size(14.dp),
                 )
             }
         }
         VerreHairlineDivider()
         Text(
-            text = code,
+            text = highlighted,
             style = VerreType.mono,
-            color = c.ink,
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (wrapped) Modifier else Modifier.horizontalScroll(rememberScrollState()))

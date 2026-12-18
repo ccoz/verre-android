@@ -28,7 +28,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.AlternateEmail
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
@@ -39,12 +39,9 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -75,11 +72,12 @@ import dev.verre.mobile.ffi.FfiProject
 import dev.verre.mobile.ffi.FfiTimelineItem
 import dev.verre.mobile.ffi.FfiToolContent
 import dev.verre.mobile.ui.components.MdLinkTarget
+import dev.verre.mobile.ui.components.VerreBottomSheet
 import dev.verre.mobile.ui.components.VerreButton
 import dev.verre.mobile.ui.components.VerreButtonStyle
 import dev.verre.mobile.ui.components.VerreCard
-import dev.verre.mobile.ui.components.VerreCircleIconButton
 import dev.verre.mobile.ui.components.VerreDiffBlock
+import dev.verre.mobile.ui.components.VerreGhostIconButton
 import dev.verre.mobile.ui.components.VerreHairlineDivider
 import dev.verre.mobile.ui.components.computeDiffStats
 import dev.verre.mobile.ui.components.splitDirAndName
@@ -136,7 +134,6 @@ private fun extractThreadEditedFiles(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WorkspaceSheet(
     cwd: String,
@@ -146,7 +143,6 @@ fun WorkspaceSheet(
     onDismiss: () -> Unit,
 ) {
     val c = VerrePalette.colors
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
 
     var loading by remember { mutableStateOf(true) }
@@ -205,11 +201,7 @@ fun WorkspaceSheet(
         if (useThreadFallback) threadEdits.sumOf { it.dels } else gitFiles.sumOf { (it.deletions ?: 0u).toInt() }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = c.desk,
-    ) {
+    VerreBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -222,17 +214,18 @@ fun WorkspaceSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (selectedFile != null) {
-                    VerreCircleIconButton(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                    VerreGhostIconButton(
+                        icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                         contentDescription = "Back",
-                        size = 32.dp,
-                        iconSize = 16.dp,
+                        tint = c.ink,
+                        size = 34.dp,
+                        iconSize = 20.dp,
                         onClick = {
                             selectedFile = null
                             selectedFileLine = null
                         },
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(4.dp))
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -274,11 +267,11 @@ fun WorkspaceSheet(
                     }
                 }
                 if (selectedFile == null && displayedPaths.isNotEmpty()) {
-                    VerreCircleIconButton(
+                    VerreGhostIconButton(
                         icon = if (allExpanded) Icons.Default.UnfoldLess else Icons.Default.UnfoldMore,
                         contentDescription = if (allExpanded) "Collapse all" else "Expand all",
-                        size = 32.dp,
-                        iconSize = 16.dp,
+                        size = 34.dp,
+                        iconSize = 18.dp,
                         onClick = {
                             if (allExpanded) {
                                 expandedPaths.clear()
@@ -291,11 +284,11 @@ fun WorkspaceSheet(
                         },
                     )
                 }
-                VerreCircleIconButton(
+                VerreGhostIconButton(
                     icon = Icons.Default.Refresh,
                     contentDescription = "Refresh",
-                    size = 32.dp,
-                    iconSize = 16.dp,
+                    size = 34.dp,
+                    iconSize = 18.dp,
                     onClick = { loadStatus() },
                 )
             }
@@ -692,7 +685,6 @@ private fun resolveFileToWorkspace(
  * Previews supported text/image files read-only via `workspace.readFile` when inside a known project,
  * and shows an honest notice + Copy Path / @Mention actions for host binaries (e.g. `.apk`) or outside paths.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FileLinkSheet(
     target: MdLinkTarget.File,
@@ -703,7 +695,6 @@ fun FileLinkSheet(
     onDismiss: () -> Unit,
 ) {
     val c = VerrePalette.colors
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
 
@@ -738,11 +729,7 @@ fun FileLinkSheet(
 
     val (_, fileName) = remember(target.path) { splitDirAndName(target.path) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = c.desk,
-    ) {
+    VerreBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

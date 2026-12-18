@@ -23,7 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
@@ -57,10 +57,11 @@ import dev.verre.mobile.data.SavedHost
 import dev.verre.mobile.data.VerreSessionManager
 import dev.verre.mobile.ffi.generateProposedSession
 import dev.verre.mobile.ffi.parsePairingLink
+import dev.verre.mobile.ui.components.VerreBrandMark
 import dev.verre.mobile.ui.components.VerreButton
 import dev.verre.mobile.ui.components.VerreButtonStyle
 import dev.verre.mobile.ui.components.VerreCard
-import dev.verre.mobile.ui.components.VerreCircleIconButton
+import dev.verre.mobile.ui.components.VerreGhostIconButton
 import dev.verre.mobile.ui.components.VerreHairlineDivider
 import dev.verre.mobile.ui.components.VerreInputField
 import dev.verre.mobile.ui.components.VerreTopBar
@@ -119,10 +120,13 @@ fun PairingScreen(
             if (canNavigateBack) {
                 VerreTopBar(
                     backgroundColor = c.desk,
+                    showDivider = true,
                     leading = {
-                        VerreCircleIconButton(
-                            icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        VerreGhostIconButton(
+                            icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                             contentDescription = "Back",
+                            tint = c.ink,
+                            iconSize = 22.dp,
                             onClick = onBack,
                         )
                     },
@@ -159,15 +163,10 @@ fun PairingScreen(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(c.inkFill),
+                            .background(c.card),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = "V",
-                            color = c.onFill,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
+                        VerreBrandMark(size = 24.dp, tint = c.ink)
                     }
                     Spacer(Modifier.height(2.dp))
                     Text(
@@ -443,7 +442,8 @@ fun PairingScreen(
     renamingHost?.let { host ->
         AlertDialog(
             onDismissRequest = { renamingHost = null },
-            containerColor = c.card,
+            containerColor = c.raised,
+            shape = RoundedCornerShape(18.dp),
             title = { Text("Rename server", style = VerreType.navTitle, color = c.ink) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -466,12 +466,12 @@ fun PairingScreen(
                         renamingHost = null
                     },
                 ) {
-                    Text("Save", color = c.control)
+                    Text("Save", style = VerreType.button, color = c.control)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { renamingHost = null }) {
-                    Text("Cancel", color = c.ink2)
+                    Text("Cancel", style = VerreType.button, color = c.ink2)
                 }
             },
         )

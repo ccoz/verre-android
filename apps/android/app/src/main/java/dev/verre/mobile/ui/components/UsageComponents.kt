@@ -20,10 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -262,39 +259,42 @@ fun ContextPieChip(
     val ratio = (used.toDouble() / window.toDouble()).toFloat().coerceIn(0f, 1f)
     val percent = (ratio * 100f).roundToInt()
     val tone = contextTone(percent)
-    val pieBg = when (tone) {
-        UsageTone.ERROR -> c.dangerTint
-        UsageTone.WARNING -> c.attentionTint
-        UsageTone.NORMAL -> c.contextPieBg
-    }
-    val pieFill = when (tone) {
+    val ringColor = when (tone) {
         UsageTone.ERROR -> c.danger
-        UsageTone.WARNING -> c.attentionDot
-        UsageTone.NORMAL -> c.contextPieFill
+        UsageTone.WARNING -> c.attention
+        UsageTone.NORMAL -> c.ink2
     }
+    val trackColor = c.lineStrong
 
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 5.dp, vertical = 3.dp),
+            .padding(horizontal = 4.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Canvas(modifier = Modifier.size(15.dp)) {
-            drawCircle(color = pieBg)
+        Canvas(modifier = Modifier.size(13.dp)) {
+            val stroke = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+            drawCircle(color = trackColor, style = stroke)
             if (ratio > 0f) {
                 drawArc(
-                    color = pieFill,
+                    color = ringColor,
                     startAngle = -90f,
                     sweepAngle = (360f * ratio).coerceAtLeast(18f),
-                    useCenter = true,
+                    useCenter = false,
+                    style = stroke,
                 )
             }
         }
         Text(
+            text = "Context",
+            style = VerreType.caption,
+            color = c.ink3,
+        )
+        Text(
             text = "$percent%",
-            style = VerreType.facts.tabular,
+            style = VerreType.caption.tabular.copy(fontWeight = FontWeight.Medium),
             color = if (tone == UsageTone.NORMAL) c.ink2 else toneValueColor(tone),
         )
     }
@@ -303,7 +303,7 @@ fun ContextPieChip(
 @Composable
 fun RateLimitRingChip(
     source: RateLimitSourceData,
-    maxWindows: Int = 1,
+    maxWindows: Int = 2,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -318,40 +318,31 @@ fun RateLimitRingChip(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 5.dp, vertical = 3.dp),
+            .padding(horizontal = 4.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         shown.forEach { limit ->
             val tone = limitTone(limit)
             val remaining = remainingPercent(limit)
-            val ratio = (remaining / 100f).coerceIn(0f, 1f)
-            val ringColor = when (tone) {
-                UsageTone.ERROR -> c.danger
-                UsageTone.WARNING -> c.attentionDot
-                UsageTone.NORMAL -> c.quotaRingFill
-            }
-            val trackColor = c.line
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Canvas(modifier = Modifier.size(15.dp)) {
-                    val stroke = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
-                    drawCircle(color = trackColor, style = stroke)
-                    if (ratio > 0f) {
-                        drawArc(
-                            color = ringColor,
-                            startAngle = -90f,
-                            sweepAngle = 360f * ratio,
-                            useCenter = false,
-                            style = stroke,
-                        )
-                    }
-                }
                 Text(
-                    text = "${shortLimitLabel(limit.label, allLabels)} $remaining%",
-                    style = VerreType.facts.tabular,
+                    text = shortLimitLabel(limit.label, allLabels),
+                    style = VerreType.caption,
+                    color = c.ink3,
+                    maxLines = 1,
+                )
+                UsageHairline(
+                    fillPercent = remaining,
+                    tone = tone,
+                    width = 20.dp,
+                )
+                Text(
+                    text = "$remaining%",
+                    style = VerreType.caption.tabular.copy(fontWeight = FontWeight.Medium),
                     color = if (tone == UsageTone.NORMAL) c.ink2 else toneValueColor(tone),
                     maxLines = 1,
                 )
@@ -361,9 +352,8 @@ fun RateLimitRingChip(
 }
 
 /**
- * Below-composer status strip matching the reference design:
- * Left: host badge + server name, blue folder + project name.
- * Right: quota ring (e.g. 7d 38%) + context pie (e.g. 4%) — reusing pushed snapshots only.
+ * Below-composer usage strip matching Verre Desktop's bottom-right footer:
+ * `◔ Context 23%   5h ━━━ 16%   7d ━━━ 39%` — reusing pushed snapshots only.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -376,90 +366,40 @@ fun ComposerUsageBar(
     isHostOnline: Boolean = true,
     folderName: String? = null,
 ) {
-    val c = VerrePalette.colors
     val lastTurn = usage?.lastTurn
     val contextUsed = lastTurn?.contextUsed
     val contextWindow = lastTurn?.contextWindow
     val hasContext = contextUsed != null && contextWindow != null && contextWindow > 0uL
     val limitSource = remember(usage, agent) { resolveRateLimitSource(usage, agent) }
     val hasLimits = limitSource.limits.isNotEmpty()
-    val hasLeft = !hostName.isNullOrBlank() || !folderName.isNullOrBlank()
 
-    if (!hasLeft && !hasContext && !hasLimits) return
+    if (!hasContext && !hasLimits) return
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .padding(horizontal = 4.dp, vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.End,
     ) {
-        if (hasLeft) {
-            Row(
-                modifier = Modifier.weight(1f, fill = false),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (!hostName.isNullOrBlank()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        VerreHostBadge(isOnline = isHostOnline, size = 15.dp)
-                        Text(
-                            text = hostName,
-                            style = VerreType.facts,
-                            color = c.ink2,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                if (!folderName.isNullOrBlank()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        VerreFolderIcon(size = 15.dp)
-                        Text(
-                            text = folderName,
-                            style = VerreType.facts,
-                            color = c.ink2,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-        } else {
-            Spacer(Modifier.width(1.dp))
+        if (hasContext) {
+            ContextPieChip(
+                used = contextUsed!!,
+                window = contextWindow!!,
+                onClick = onOpenDetails,
+            )
         }
-
-        if (hasLimits || hasContext) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (hasLimits) {
-                    RateLimitRingChip(
-                        source = limitSource,
-                        maxWindows = if (hasLeft && hasContext) 1 else 2,
-                        onClick = onOpenDetails,
-                    )
-                }
-                if (hasContext) {
-                    ContextPieChip(
-                        used = contextUsed!!,
-                        window = contextWindow!!,
-                        onClick = onOpenDetails,
-                    )
-                }
-            }
+        if (hasLimits) {
+            if (hasContext) Spacer(Modifier.width(4.dp))
+            RateLimitRingChip(
+                source = limitSource,
+                maxWindows = 2,
+                onClick = onOpenDetails,
+            )
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UsageDetailsSheet(
     usage: FfiThreadUsage?,
@@ -467,7 +407,6 @@ fun UsageDetailsSheet(
     onDismiss: () -> Unit,
 ) {
     val c = VerrePalette.colors
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -483,11 +422,7 @@ fun UsageDetailsSheet(
     val hasContext = contextUsed != null && contextWindow != null && contextWindow > 0uL
     val limitSource = remember(usage, agent) { resolveRateLimitSource(usage, agent) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = c.desk,
-    ) {
+    VerreBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

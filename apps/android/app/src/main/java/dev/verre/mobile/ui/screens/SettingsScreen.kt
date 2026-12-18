@@ -23,7 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
@@ -49,7 +49,7 @@ import dev.verre.mobile.ui.components.VerreAgentBadge
 import dev.verre.mobile.ui.components.VerreButton
 import dev.verre.mobile.ui.components.VerreButtonStyle
 import dev.verre.mobile.ui.components.VerreCard
-import dev.verre.mobile.ui.components.VerreCircleIconButton
+import dev.verre.mobile.ui.components.VerreGhostIconButton
 import dev.verre.mobile.ui.components.VerreHairlineDivider
 import dev.verre.mobile.ui.components.VerreInputField
 import dev.verre.mobile.ui.components.VerreSwitch
@@ -85,10 +85,13 @@ fun SettingsScreen(
         topBar = {
             VerreTopBar(
                 backgroundColor = c.desk,
+                showDivider = true,
                 leading = {
-                    VerreCircleIconButton(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                    VerreGhostIconButton(
+                        icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                         contentDescription = "Back",
+                        tint = c.ink,
+                        iconSize = 22.dp,
                         onClick = onBack,
                     )
                 },
@@ -221,11 +224,12 @@ fun SettingsScreen(
             SettingsGroup(
                 title = "Agents on Host",
                 trailing = {
-                    VerreCircleIconButton(
+                    VerreGhostIconButton(
                         icon = Icons.Default.Refresh,
                         contentDescription = "Refresh agents",
+                        tint = c.ink3,
                         size = 30.dp,
-                        iconSize = 15.dp,
+                        iconSize = 17.dp,
                         onClick = { scope.launch { sessionManager.refreshAgents() } },
                     )
                 },
@@ -318,7 +322,8 @@ fun SettingsScreen(
         val activeHost = uiState.activeHost
         AlertDialog(
             onDismissRequest = { renameDialogOpen = false },
-            containerColor = c.card,
+            containerColor = c.raised,
+            shape = RoundedCornerShape(18.dp),
             title = { Text("Server name", style = VerreType.navTitle, color = c.ink) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -343,7 +348,7 @@ fun SettingsScreen(
                         renameDialogOpen = false
                     },
                 ) {
-                    Text("Save", color = c.control)
+                    Text("Save", style = VerreType.button, color = c.control)
                 }
             },
             dismissButton = {
@@ -355,11 +360,11 @@ fun SettingsScreen(
                                 renameDialogOpen = false
                             },
                         ) {
-                            Text("Reset", color = c.ink2)
+                            Text("Reset", style = VerreType.button, color = c.ink2)
                         }
                     }
                     TextButton(onClick = { renameDialogOpen = false }) {
-                        Text("Cancel", color = c.ink2)
+                        Text("Cancel", style = VerreType.button, color = c.ink2)
                     }
                 }
             },
@@ -369,7 +374,8 @@ fun SettingsScreen(
     if (confirmRevoke) {
         AlertDialog(
             onDismissRequest = { confirmRevoke = false },
-            containerColor = c.card,
+            containerColor = c.raised,
+            shape = RoundedCornerShape(18.dp),
             title = { Text("Revoke this device?", style = VerreType.navTitle, color = c.ink) },
             text = {
                 Text(
@@ -388,12 +394,12 @@ fun SettingsScreen(
                         }
                     },
                 ) {
-                    Text("Revoke", color = c.danger)
+                    Text("Revoke", style = VerreType.button, color = c.danger)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { confirmRevoke = false }) {
-                    Text("Cancel", color = c.ink2)
+                    Text("Cancel", style = VerreType.button, color = c.ink2)
                 }
             },
         )

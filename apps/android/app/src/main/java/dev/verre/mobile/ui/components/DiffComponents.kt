@@ -34,12 +34,9 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -560,7 +557,7 @@ fun optionCategoryIcon(
     option: FfiConfigOption,
     activeChoice: FfiConfigChoice?,
 ): ImageVector = when {
-    isDangerChoice(option, activeChoice) -> Icons.Default.Warning
+    isDangerChoice(option, activeChoice) -> Icons.Default.Security
     option.category == FfiConfigCategory.MODEL -> Icons.Default.AutoAwesome
     option.category == FfiConfigCategory.THOUGHT_LEVEL -> Icons.Default.Psychology
     option.category == FfiConfigCategory.MODE -> Icons.Default.Security
@@ -600,7 +597,6 @@ fun partitionConfigOptions(
     return primary to extra
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VerreOptionPickerSheet(
     option: FfiConfigOption,
@@ -609,7 +605,6 @@ fun VerreOptionPickerSheet(
     onDismiss: () -> Unit,
 ) {
     val c = VerrePalette.colors
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var searchQuery by remember(option.id) { mutableStateOf("") }
     val searchable = option.choices.size > 12
 
@@ -649,11 +644,7 @@ fun VerreOptionPickerSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = c.card,
-    ) {
+    VerreBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -670,7 +661,7 @@ fun VerreOptionPickerSheet(
                 Icon(
                     imageVector = optionCategoryIcon(option, activeChoice),
                     contentDescription = null,
-                    tint = if (activeIsDanger) c.danger else c.ink2,
+                    tint = if (activeIsDanger) c.attention else c.ink2,
                     modifier = Modifier.size(18.dp),
                 )
                 Column(modifier = Modifier.weight(1f)) {
@@ -683,9 +674,9 @@ fun VerreOptionPickerSheet(
 
             if (activeIsDanger && safeFallback != null) {
                 Surface(
-                    color = c.dangerTint,
+                    color = c.attentionTint,
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(0.5.dp, c.dangerBorder),
+                    border = BorderStroke(0.5.dp, c.attentionBorder),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Row(
@@ -698,7 +689,7 @@ fun VerreOptionPickerSheet(
                         Text(
                             text = "Elevated access active",
                             style = VerreType.caption,
-                            color = c.danger,
+                            color = c.attention,
                             modifier = Modifier.weight(1f),
                         )
                         Row(
@@ -779,16 +770,16 @@ fun VerreOptionPickerSheet(
                                 ) {
                                     if (danger) {
                                         Icon(
-                                            imageVector = Icons.Default.Warning,
+                                            imageVector = Icons.Default.Security,
                                             contentDescription = null,
-                                            tint = c.danger,
+                                            tint = c.attention,
                                             modifier = Modifier.size(14.dp),
                                         )
                                     }
                                     Text(
                                         text = displayName,
                                         style = VerreType.rowTitle,
-                                        color = if (danger) c.danger else c.ink,
+                                        color = if (danger) c.attention else c.ink,
                                     )
                                 }
                                 choice.description?.takeIf { it.isNotBlank() }?.let { desc ->
@@ -803,7 +794,7 @@ fun VerreOptionPickerSheet(
                                 Icon(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = "Selected",
-                                    tint = if (danger) c.danger else c.control,
+                                    tint = if (danger) c.attention else c.control,
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
