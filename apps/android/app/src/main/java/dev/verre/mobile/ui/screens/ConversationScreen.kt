@@ -82,6 +82,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -90,6 +91,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -160,6 +162,7 @@ import dev.verre.mobile.ui.theme.VerreType
 import dev.verre.mobile.ui.theme.tabular
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -200,19 +203,33 @@ private sealed interface MentionSuggestion {
 
 private sealed interface TimelineBlock {
     val key: String
+    val anchorItemId: String
+
+    fun containsItemId(id: String): Boolean
 
     data class Single(
         val item: FfiTimelineItem,
         val copyText: String? = null,
     ) : TimelineBlock {
         override val key: String get() = item.id
+        override val anchorItemId: String get() = item.id
+        override fun containsItemId(id: String): Boolean = item.id == id
     }
 
     data class WorkGroup(
         override val key: String,
         val steps: List<FfiTimelineItem>,
-    ) : TimelineBlock
+    ) : TimelineBlock {
+        override val anchorItemId: String get() = steps.last().id
+        override fun containsItemId(id: String): Boolean = steps.any { it.id == id }
+    }
 }
+
+private data class PrependAnchor(
+    val itemId: String,
+    val visibleOffset: Int,
+    val previousOldestOrdinal: ULong,
+)
 
 private fun groupTimelineItems(items: List<FfiTimelineItem>): List<TimelineBlock> {
     val result = ArrayList<TimelineBlock>(items.size)
@@ -359,8 +376,90 @@ fun ConversationScreen(
     }
     val isRunning = thread?.status == FfiThreadStatus.RUNNING
     val blocks = remember(timeline?.items) { groupTimelineItems(timeline?.items.orEmpty()) }
+    val oldestOrdinal = timeline?.items?.firstOrNull()?.ordinal
+    val lastBlockKey = blocks.lastOrNull()?.key
+    val hasTopHeader = timeline?.hasMore == true
+    val headerCount = if (hasTopHeader) 1 else 0
     val (primaryOptions, extraOptions) = remember(timeline?.options) {
         partitionConfigOptions(timeline?.options.orEmpty())
+    }
+
+    var hasInitialScrolled by remember(threadId) { mutableStateOf(false) }
+    var loadingOlder by remember(threadId) { mutableStateOf(false) }
+    var loadOlderError by remember(threadId) { mutableStateOf<String?>(null) }
+    var autoLoadPaused by remember(threadId) { mutableStateOf(false) }
+    var pendingPrependAnchor by remember(threadId) { mutableStateOf<PrependAnchor?>(null) }
+    var prevOldestOrdinal by remember(threadId) { mutableStateOf<ULong?>(null) }
+    var prevLastBlockKey by remember(threadId) { mutableStateOf<String?>(null) }
+    var forceScrollToBottom by remember(threadId) { mutableStateOf(false) }
+
+    val isNearBottom by remember(threadId) {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val total = info.totalItemsCount
+            if (total == 0) {
+                true
+            } else {
+                val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+                lastVisible >= total - 2
+            }
+        }
+    }
+    val showJumpToBottom by remember(threadId) {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val total = info.totalItemsCount
+            if (total == 0) {
+                false
+            } else {
+                val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+                lastVisible < total - 4
+            }
+        }
+    }
+
+    val latestBlocks by rememberUpdatedState(blocks)
+    val latestOldestOrdinal by rememberUpdatedState(oldestOrdinal)
+
+    fun captureCurrentAnchor(beforeOrdinal: ULong): PrependAnchor? {
+        val currentBlocks = latestBlocks
+        if (currentBlocks.isEmpty()) return null
+        val visibleReal = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key != "load_older" }
+        val visibleKey = visibleReal?.key as? String
+        val anchorBlock = visibleKey?.let { key -> currentBlocks.firstOrNull { it.key == key } }
+            ?: currentBlocks.first()
+        return PrependAnchor(
+            itemId = anchorBlock.anchorItemId,
+            visibleOffset = visibleReal?.offset ?: 0,
+            previousOldestOrdinal = beforeOrdinal,
+        )
+    }
+
+    fun triggerLoadOlder(manual: Boolean = false) {
+        val beforeOrdinal = latestOldestOrdinal ?: return
+        if (loadingOlder || timeline?.hasMore != true || latestBlocks.isEmpty()) return
+        if (!manual && (autoLoadPaused || loadOlderError != null)) return
+        pendingPrependAnchor = captureCurrentAnchor(beforeOrdinal)
+        loadingOlder = true
+        loadOlderError = null
+        autoLoadPaused = false
+        scope.launch {
+            val result = sessionManager.loadOlderItems(threadId)
+            result.onFailure { err ->
+                pendingPrependAnchor = null
+                loadOlderError = err.message ?: "Could not load earlier messages"
+            }.onSuccess { hasMoreAfter ->
+                // Give the broadcast listener a brief window to deliver the merged timeline snapshot.
+                if (latestOldestOrdinal == beforeOrdinal) {
+                    delay(300)
+                    if (latestOldestOrdinal == beforeOrdinal) {
+                        pendingPrependAnchor = null
+                        if (hasMoreAfter) autoLoadPaused = true
+                    }
+                }
+            }
+            loadingOlder = false
+        }
     }
 
     val attachedFilesSnapshot = attachedFiles.toList()
@@ -421,10 +520,95 @@ fun ConversationScreen(
         }
     }
 
-    LaunchedEffect(blocks.size) {
-        if (blocks.isNotEmpty()) {
-            listState.animateScrollToItem(blocks.lastIndex)
+    // Keep the prepend anchor live while the user keeps scrolling/flinging during an in-flight older-page fetch.
+    LaunchedEffect(threadId, loadingOlder) {
+        if (!loadingOlder) return@LaunchedEffect
+        snapshotFlow {
+            val visible = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key != "load_older" }
+            visible?.let { (it.key as? String) to it.offset }
+        }.distinctUntilChanged().collect { pair ->
+            val currentAnchor = pendingPrependAnchor ?: return@collect
+            if (latestOldestOrdinal != currentAnchor.previousOldestOrdinal) return@collect
+            val (visKey, visOffset) = pair ?: return@collect
+            val matched = visKey?.let { k -> latestBlocks.firstOrNull { it.key == k } } ?: return@collect
+            pendingPrependAnchor = currentAnchor.copy(
+                itemId = matched.anchorItemId,
+                visibleOffset = visOffset,
+            )
         }
+    }
+
+    // Automatically load earlier messages as the user scrolls near the top of loaded history.
+    val shouldAutoLoadOlder by remember(threadId) {
+        derivedStateOf {
+            hasInitialScrolled &&
+                hasTopHeader &&
+                !loadingOlder &&
+                !autoLoadPaused &&
+                loadOlderError == null &&
+                blocks.isNotEmpty() &&
+                listState.firstVisibleItemIndex <= 2
+        }
+    }
+    LaunchedEffect(shouldAutoLoadOlder, oldestOrdinal) {
+        if (shouldAutoLoadOlder) {
+            triggerLoadOlder(manual = false)
+        }
+    }
+
+    // Canonical scroll authority:
+    // 1. Initial open -> jump straight to the latest item.
+    // 2. Older messages prepended -> pixel-lock the anchor message so the user stays in place.
+    // 3. New messages appended -> follow bottom ONLY when already near bottom or after sending.
+    LaunchedEffect(blocks.size, oldestOrdinal, lastBlockKey, hasTopHeader) {
+        if (blocks.isEmpty()) return@LaunchedEffect
+
+        if (!hasInitialScrolled) {
+            listState.scrollToItem(headerCount + blocks.lastIndex)
+            hasInitialScrolled = true
+            prevOldestOrdinal = oldestOrdinal
+            prevLastBlockKey = lastBlockKey
+            forceScrollToBottom = false
+            return@LaunchedEffect
+        }
+
+        val anchor = pendingPrependAnchor
+        val prepended = oldestOrdinal != null &&
+            prevOldestOrdinal != null &&
+            oldestOrdinal < prevOldestOrdinal!!
+
+        if (anchor != null && oldestOrdinal != null && oldestOrdinal < anchor.previousOldestOrdinal) {
+            val anchorIdx = blocks.indexOfFirst { it.containsItemId(anchor.itemId) }
+            if (anchorIdx >= 0) {
+                val targetIndex = headerCount + anchorIdx
+                if (anchor.visibleOffset <= 0) {
+                    listState.scrollToItem(targetIndex, -anchor.visibleOffset)
+                } else {
+                    listState.scrollToItem(targetIndex, 0)
+                    listState.scroll { scrollBy(-anchor.visibleOffset.toFloat()) }
+                }
+            }
+            pendingPrependAnchor = null
+            autoLoadPaused = false
+            prevOldestOrdinal = oldestOrdinal
+            prevLastBlockKey = lastBlockKey
+            return@LaunchedEffect
+        }
+
+        if (prepended) {
+            prevOldestOrdinal = oldestOrdinal
+            prevLastBlockKey = lastBlockKey
+            return@LaunchedEffect
+        }
+
+        val appended = lastBlockKey != null && lastBlockKey != prevLastBlockKey
+        if (appended && (isNearBottom || forceScrollToBottom)) {
+            listState.animateScrollToItem(headerCount + blocks.lastIndex)
+            forceScrollToBottom = false
+        }
+
+        prevOldestOrdinal = oldestOrdinal
+        prevLastBlockKey = lastBlockKey
     }
 
     fun appendMentionPath(path: String) {
@@ -1309,6 +1493,7 @@ fun ConversationScreen(
                                                     attachedFiles.clear()
                                                     attachedImages.clear()
                                                     sessionManager.clearDraft(threadId)
+                                                    forceScrollToBottom = true
                                                     scope.launch {
                                                         sending = true
                                                         val res = sessionManager.sendMessage(
@@ -1369,55 +1554,134 @@ fun ConversationScreen(
                 )
             }
         } else {
-            LazyColumn(
-                state = listState,
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                if (timeline?.hasMore == true) {
-                    item(key = "load_older", contentType = "load_older") {
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            VerreButton(
-                                text = "Load earlier messages",
-                                style = VerreButtonStyle.Subtle,
-                                compact = true,
-                                onClick = { scope.launch { sessionManager.loadOlderItems(threadId) } },
-                            )
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    if (hasTopHeader) {
+                        item(key = "load_older", contentType = "load_older") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                when {
+                                    loadingOlder -> {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(15.dp),
+                                                strokeWidth = 2.dp,
+                                                color = c.ink3,
+                                            )
+                                            Text(
+                                                text = "Loading earlier messages…",
+                                                style = VerreType.caption,
+                                                color = c.ink3,
+                                            )
+                                        }
+                                    }
+                                    loadOlderError != null -> {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Text(
+                                                text = loadOlderError!!,
+                                                style = VerreType.caption,
+                                                color = c.danger,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                            )
+                                            VerreButton(
+                                                text = "Retry",
+                                                style = VerreButtonStyle.Subtle,
+                                                compact = true,
+                                                onClick = { triggerLoadOlder(manual = true) },
+                                            )
+                                        }
+                                    }
+                                    else -> {
+                                        VerreButton(
+                                            text = "Load earlier messages",
+                                            style = VerreButtonStyle.Subtle,
+                                            compact = true,
+                                            onClick = { triggerLoadOlder(manual = true) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    items(
+                        items = blocks,
+                        key = { it.key },
+                        contentType = { block ->
+                            when (block) {
+                                is TimelineBlock.WorkGroup -> "work_group"
+                                is TimelineBlock.Single -> block.item.kind::class.simpleName
+                            }
+                        },
+                    ) { block ->
+                        when (block) {
+                            is TimelineBlock.WorkGroup -> {
+                                WorkGroupRow(
+                                    steps = block.steps,
+                                    cwd = thread?.cwd,
+                                    onOpenChildThread = onOpenThread,
+                                    onOpenLink = handleOpenLink,
+                                    onPreviewFile = handlePreviewFile,
+                                )
+                            }
+                            is TimelineBlock.Single -> {
+                                SingleTimelineItem(
+                                    item = block.item,
+                                    copyText = block.copyText,
+                                    onOpenLink = handleOpenLink,
+                                    onRespondPermission = handleRespondPermission,
+                                    onRespondQuestions = handleRespondQuestions,
+                                    onCancelRequest = handleCancelRequest,
+                                )
+                            }
                         }
                     }
                 }
 
-                items(
-                    items = blocks,
-                    key = { it.key },
-                    contentType = { block ->
-                        when (block) {
-                            is TimelineBlock.WorkGroup -> "work_group"
-                            is TimelineBlock.Single -> block.item.kind::class.simpleName
-                        }
-                    },
-                ) { block ->
-                    when (block) {
-                        is TimelineBlock.WorkGroup -> {
-                            WorkGroupRow(
-                                steps = block.steps,
-                                cwd = thread?.cwd,
-                                onOpenChildThread = onOpenThread,
-                                onOpenLink = handleOpenLink,
-                                onPreviewFile = handlePreviewFile,
-                            )
-                        }
-                        is TimelineBlock.Single -> {
-                            SingleTimelineItem(
-                                item = block.item,
-                                copyText = block.copyText,
-                                onOpenLink = handleOpenLink,
-                                onRespondPermission = handleRespondPermission,
-                                onRespondQuestions = handleRespondQuestions,
-                                onCancelRequest = handleCancelRequest,
+                if (showJumpToBottom && blocks.isNotEmpty()) {
+                    Surface(
+                        color = c.raised,
+                        shape = CircleShape,
+                        border = BorderStroke(0.75.dp, c.line),
+                        shadowElevation = if (c.isDark) 4.dp else 2.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 14.dp, bottom = 12.dp)
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                scope.launch {
+                                    listState.animateScrollToItem(headerCount + blocks.lastIndex)
+                                }
+                            },
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowDown,
+                                contentDescription = "Jump to latest",
+                                tint = c.ink,
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                     }
