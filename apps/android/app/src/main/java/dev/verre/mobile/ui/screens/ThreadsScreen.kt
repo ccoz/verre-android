@@ -53,6 +53,8 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -62,6 +64,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -152,6 +155,9 @@ fun ThreadsScreen(
     var showNewThreadSheet by remember { mutableStateOf(false) }
     var showProjectsMenu by remember { mutableStateOf(false) }
     var showQuickFolderPicker by remember { mutableStateOf(false) }
+    var pendingDeleteProject by remember { mutableStateOf<FfiProject?>(null) }
+    var deletingProject by remember { mutableStateOf(false) }
+    var showHiddenProjectsSheet by remember { mutableStateOf(false) }
 
     BackHandler(enabled = selectedProjectPath != null || searchOpen) {
         if (searchOpen) {
@@ -178,11 +184,14 @@ fun ThreadsScreen(
     val visibleProjects = remember(uiState.projects) {
         uiState.projects.filterNot { it.hidden }
     }
+    val hiddenProjects = remember(uiState.projects) {
+        uiState.projects.filter { it.hidden }
+    }
     val visibleProjectPaths = remember(visibleProjects) {
         visibleProjects.map { it.path }.toSet()
     }
-    val hiddenPaths = remember(uiState.projects) {
-        uiState.projects.filter { it.hidden }.map { it.path }.toSet()
+    val hiddenPaths = remember(hiddenProjects) {
+        hiddenProjects.map { it.path }.toSet()
     }
     val allRootThreads = remember(uiState.threads, hiddenPaths) {
         uiState.threads.filter { thread ->
@@ -561,15 +570,28 @@ fun ThreadsScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = if (uiState.connectionState is FfiConnectionState.Connecting) {
-                            "Loading conversations…"
-                        } else {
-                            "No projects or conversations yet"
-                        },
-                        style = VerreType.facts,
-                        color = c.ink3,
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            text = if (uiState.connectionState is FfiConnectionState.Connecting) {
+                                "Loading conversations…"
+                            } else {
+                                "No projects or conversations yet"
+                            },
+                            style = VerreType.facts,
+                            color = c.ink3,
+                        )
+                        if (hiddenProjects.isNotEmpty()) {
+                            VerreButton(
+                                text = "Hidden projects (${hiddenProjects.size})",
+                                style = VerreButtonStyle.Subtle,
+                                compact = true,
+                                onClick = { showHiddenProjectsSheet = true },
+                            )
+                        }
+                    }
                 }
             } else {
                 // Home root: Clean Projects overview matching the reference image + Quick Chats section
@@ -714,6 +736,21 @@ fun ThreadsScreen(
                                                     showQuickFolderPicker = true
                                                 },
                                             )
+                                            if (hiddenProjects.isNotEmpty()) {
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(
+                                                            "Hidden projects (${hiddenProjects.size})",
+                                                            style = VerreType.body,
+                                                            color = c.ink,
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        showProjectsMenu = false
+                                                        showHiddenProjectsSheet = true
+                                                    },
+                                                )
+                                            }
                                             DropdownMenuItem(
                                                 text = { Text("Refresh", style = VerreType.body, color = c.ink2) },
                                                 onClick = {
@@ -731,6 +768,15 @@ fun ThreadsScreen(
                             ProjectOverviewRow(
                                 summary = summary,
                                 onClick = { selectedProjectPath = summary.project.path },
+                                onTogglePin = {
+                                    scope.launch {
+                                        sessionManager.updateProject(
+                                            path = summary.project.path,
+                                            pinned = !summary.project.pinned,
+                                        )
+                                    }
+                                },
+                                onRequestDelete = { pendingDeleteProject = summary.project },
                             )
                         }
                     }
@@ -796,6 +842,178 @@ fun ThreadsScreen(
             },
         )
     }
+
+    pendingDeleteProject?.let { project ->
+        val removable = project.added && project.rootThreadCount == 0u
+        AlertDialog(
+            onDismissRequest = { if (!deletingProject) pendingDeleteProject = null },
+            containerColor = c.card,
+            title = {
+                Text(
+                    text = if (removable) "Remove project?" else "Remove project from Home?",
+                    style = VerreType.navTitle,
+                    color = c.ink,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (removable) {
+                            "Remove \"${project.name}\" from the projects list? Files on the host will not be deleted."
+                        } else {
+                            "Remove \"${project.name}\" from Home? Files and conversation history on the host stay intact, and you can restore it anytime from Projects ··· → Hidden projects."
+                        },
+                        style = VerreType.body,
+                        color = c.ink2,
+                    )
+                    Text(
+                        text = project.path,
+                        style = VerreType.monoSmall,
+                        color = c.ink3,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !deletingProject,
+                    onClick = {
+                        deletingProject = true
+                        scope.launch {
+                            sessionManager.removeOrHideProject(project).onSuccess {
+                                if (selectedProjectPath == project.path) {
+                                    selectedProjectPath = null
+                                }
+                            }
+                            deletingProject = false
+                            pendingDeleteProject = null
+                        }
+                    },
+                ) {
+                    Text(
+                        text = if (deletingProject) "Removing…" else "Remove",
+                        style = VerreType.button,
+                        color = c.danger,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !deletingProject,
+                    onClick = { pendingDeleteProject = null },
+                ) {
+                    Text(
+                        text = "Cancel",
+                        style = VerreType.button,
+                        color = c.ink2,
+                    )
+                }
+            },
+        )
+    }
+
+    if (showHiddenProjectsSheet) {
+        HiddenProjectsSheet(
+            hiddenProjects = hiddenProjects,
+            onRestore = { project ->
+                scope.launch {
+                    sessionManager.updateProject(path = project.path, hidden = false)
+                }
+            },
+            onDismiss = { showHiddenProjectsSheet = false },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HiddenProjectsSheet(
+    hiddenProjects: List<FfiProject>,
+    onRestore: (FfiProject) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val c = VerrePalette.colors
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = c.canvas,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = "Hidden Projects",
+                style = VerreType.navTitle,
+                color = c.ink,
+            )
+            if (hiddenProjects.isEmpty()) {
+                Text(
+                    text = "No hidden projects.",
+                    style = VerreType.facts,
+                    color = c.ink3,
+                    modifier = Modifier.padding(vertical = 12.dp),
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    hiddenProjects.forEach { project ->
+                        Surface(
+                            color = c.card,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(0.5.dp, c.line),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                VerreFolderIcon(size = 20.dp)
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = project.name,
+                                        style = VerreType.rowTitle,
+                                        color = c.ink,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = project.path,
+                                        style = VerreType.monoSmall,
+                                        color = c.ink3,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                VerreButton(
+                                    text = "Restore",
+                                    style = VerreButtonStyle.Subtle,
+                                    compact = true,
+                                    onClick = { onRestore(project) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+    }
 }
 
 @Composable
@@ -832,12 +1050,16 @@ private fun SectionHeaderRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ProjectOverviewRow(
     summary: ProjectRowSummary,
     onClick: () -> Unit,
+    onTogglePin: () -> Unit,
+    onRequestDelete: () -> Unit,
 ) {
     val c = VerrePalette.colors
+    var menuExpanded by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -852,100 +1074,156 @@ private fun ProjectOverviewRow(
         else -> Color.Transparent
     }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(vertical = 10.dp, horizontal = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // Crisp rounded-square white icon card with sky-blue folder icon
-        Box(modifier = Modifier.size(48.dp)) {
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(c.card)
-                    .border(0.75.dp, c.line, RoundedCornerShape(14.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                VerreFolderIcon(size = 24.dp)
-            }
-            if (statusDot != Color.Transparent) {
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clip(RoundedCornerShape(16.dp))
+                .combinedClickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                    onLongClick = { menuExpanded = true },
+                )
+                .padding(vertical = 10.dp, horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Crisp rounded-square white icon card with sky-blue folder icon
+            Box(modifier = Modifier.size(48.dp)) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(12.dp)
-                        .clip(CircleShape)
-                        .background(c.canvas)
-                        .padding(2.dp)
-                        .clip(CircleShape)
-                        .background(statusDot),
-                )
-            }
-        }
-
-        Spacer(Modifier.width(14.dp))
-
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = summary.project.name,
-                    style = VerreType.navTitle.copy(
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Medium,
-                    ),
-                    color = c.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (summary.latestTs > 0L) {
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = formatSmartTime(summary.latestTs),
-                        style = VerreType.facts.tabular,
-                        color = c.faint,
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(c.card)
+                        .border(0.75.dp, c.line, RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    VerreFolderIcon(size = 24.dp)
+                }
+                if (statusDot != Color.Transparent) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(12.dp)
+                            .clip(CircleShape)
+                            .background(c.canvas)
+                            .padding(2.dp)
+                            .clip(CircleShape)
+                            .background(statusDot),
                     )
                 }
             }
 
-            val latest = summary.latestThread
-            if (latest != null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    VerreAgentBadge(agentId = latest.agentId, size = 15.dp)
+            Spacer(Modifier.width(14.dp))
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (summary.project.pinned) {
+                        Icon(
+                            imageVector = Icons.Default.PushPin,
+                            contentDescription = "Pinned",
+                            tint = c.faint,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                    }
                     Text(
-                        text = latest.title.ifBlank { "Untitled conversation" },
-                        style = VerreType.body,
-                        color = c.ink2,
+                        text = summary.project.name,
+                        style = VerreType.navTitle.copy(
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = c.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
+                    if (summary.latestTs > 0L) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = formatSmartTime(summary.latestTs),
+                            style = VerreType.facts.tabular,
+                            color = c.faint,
+                        )
+                    }
                 }
-            } else {
-                Text(
-                    text = "No conversations yet",
-                    style = VerreType.body,
-                    color = c.faint,
-                    maxLines = 1,
+
+                val latest = summary.latestThread
+                if (latest != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        VerreAgentBadge(agentId = latest.agentId, size = 15.dp)
+                        Text(
+                            text = latest.title.ifBlank { "Untitled conversation" },
+                            style = VerreType.body,
+                            color = c.ink2,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "No conversations yet",
+                        style = VerreType.body,
+                        color = c.faint,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            Spacer(Modifier.width(6.dp))
+
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onRequestDelete),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.DeleteOutline,
+                    contentDescription = "Remove project",
+                    tint = c.faint,
+                    modifier = Modifier.size(18.dp),
                 )
             }
+        }
+
+        DropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false },
+            containerColor = c.card,
+        ) {
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        if (summary.project.pinned) "Unpin" else "Pin",
+                        style = VerreType.body,
+                        color = c.ink,
+                    )
+                },
+                onClick = {
+                    menuExpanded = false
+                    onTogglePin()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Remove", style = VerreType.body, color = c.danger) },
+                onClick = {
+                    menuExpanded = false
+                    onRequestDelete()
+                },
+            )
         }
     }
 }
@@ -1214,10 +1492,19 @@ private fun NewThreadSheet(
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
                     agents.forEach { agent ->
+                        val isSelected = selectedAgentId == agent.id
                         VerrePill(
                             label = agent.name,
-                            selected = selectedAgentId == agent.id,
+                            selected = isSelected,
                             onClick = { selectedAgentId = agent.id },
+                            leadingContent = {
+                                VerreAgentBadge(
+                                    agentId = agent.id,
+                                    size = 15.dp,
+                                    mono = isSelected,
+                                    tint = if (isSelected) c.onFill else c.ink,
+                                )
+                            },
                         )
                     }
                 }

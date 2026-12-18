@@ -895,6 +895,8 @@ internal open class UniffiVTableCallbackInterfaceFfiClientListener(
 
 
 
+
+
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is 
 // rather `InterfaceTooLargeException`, caused by too many methods 
@@ -1001,6 +1003,8 @@ fun uniffi_verre_mobile_ffi_checksum_method_verremobileclient_set_visible(
 fun uniffi_verre_mobile_ffi_checksum_method_verremobileclient_start_thread(
 ): Short
 fun uniffi_verre_mobile_ffi_checksum_method_verremobileclient_timeline_snapshot(
+): Short
+fun uniffi_verre_mobile_ffi_checksum_method_verremobileclient_update_project(
 ): Short
 fun uniffi_verre_mobile_ffi_checksum_method_verremobileclient_update_thread(
 ): Short
@@ -1166,6 +1170,8 @@ fun uniffi_verre_mobile_ffi_fn_method_verremobileclient_start_thread(`ptr`: Poin
 ): Long
 fun uniffi_verre_mobile_ffi_fn_method_verremobileclient_timeline_snapshot(`ptr`: Pointer,`threadId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
 ): RustBuffer.ByValue
+fun uniffi_verre_mobile_ffi_fn_method_verremobileclient_update_project(`ptr`: Pointer,`path`: RustBuffer.ByValue,`name`: RustBuffer.ByValue,`pinned`: RustBuffer.ByValue,`hidden`: RustBuffer.ByValue,
+): Long
 fun uniffi_verre_mobile_ffi_fn_method_verremobileclient_update_thread(`ptr`: Pointer,`threadId`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,`archived`: RustBuffer.ByValue,`pinned`: RustBuffer.ByValue,
 ): Long
 fun uniffi_verre_mobile_ffi_fn_method_verremobileclient_voice_cleanup(`ptr`: Pointer,`text`: RustBuffer.ByValue,`contextTerms`: RustBuffer.ByValue,
@@ -1452,6 +1458,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_verre_mobile_ffi_checksum_method_verremobileclient_timeline_snapshot() != 997.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_verre_mobile_ffi_checksum_method_verremobileclient_update_project() != 24469.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_verre_mobile_ffi_checksum_method_verremobileclient_update_thread() != 58115.toShort()) {
@@ -2127,6 +2136,8 @@ public interface VerreMobileClientInterface {
     suspend fun `startThread`(`agentId`: kotlin.String, `cwd`: kotlin.String, `text`: kotlin.String, `files`: List<kotlin.String>, `images`: List<FfiImageAttachment>, `options`: Map<kotlin.String, kotlin.String>, `clientMessageId`: kotlin.String?, `recoverOnly`: kotlin.Boolean): FfiThreadSummary
     
     fun `timelineSnapshot`(`threadId`: kotlin.String): FfiThreadTimeline?
+    
+    suspend fun `updateProject`(`path`: kotlin.String, `name`: kotlin.String?, `pinned`: kotlin.Boolean?, `hidden`: kotlin.Boolean?): FfiProject
     
     suspend fun `updateThread`(`threadId`: kotlin.String, `title`: kotlin.String?, `archived`: kotlin.Boolean?, `pinned`: kotlin.Boolean?): FfiThreadSummary
     
@@ -2998,6 +3009,27 @@ open class VerreMobileClient: Disposable, AutoCloseable, VerreMobileClientInterf
     )
     }
     
+
+    
+    @Throws(FfiException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `updateProject`(`path`: kotlin.String, `name`: kotlin.String?, `pinned`: kotlin.Boolean?, `hidden`: kotlin.Boolean?) : FfiProject {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_verre_mobile_ffi_fn_method_verremobileclient_update_project(
+                thisPtr,
+                FfiConverterString.lower(`path`),FfiConverterOptionalString.lower(`name`),FfiConverterOptionalBoolean.lower(`pinned`),FfiConverterOptionalBoolean.lower(`hidden`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_verre_mobile_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_verre_mobile_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_verre_mobile_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeFfiProject.lift(it) },
+        // Error FFI converter
+        FfiException.ErrorHandler,
+    )
+    }
 
     
     @Throws(FfiException::class)

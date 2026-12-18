@@ -274,6 +274,7 @@ fun VerrePill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     leadingDotColor: Color? = null,
+    leadingContent: (@Composable () -> Unit)? = null,
     trailingIcon: ImageVector? = null,
 ) {
     val c = VerrePalette.colors
@@ -294,7 +295,9 @@ fun VerrePill(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            if (leadingDotColor != null) {
+            if (leadingContent != null) {
+                leadingContent()
+            } else if (leadingDotColor != null) {
                 Box(
                     modifier = Modifier
                         .size(6.dp)

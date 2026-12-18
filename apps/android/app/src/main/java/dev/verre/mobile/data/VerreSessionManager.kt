@@ -577,6 +577,40 @@ class VerreSessionManager(private val appContext: Context) {
         requireClient().addProject(path)
     }
 
+    suspend fun removeProject(path: String): Result<Unit> = runCatching {
+        requireClient().removeProject(path)
+    }.onFailure { reportError(it) }
+
+    suspend fun updateProject(
+        path: String,
+        name: String? = null,
+        pinned: Boolean? = null,
+        hidden: Boolean? = null,
+    ): Result<FfiProject> = runCatching {
+        requireClient().updateProject(path, name, pinned, hidden)
+    }.onFailure { reportError(it) }
+
+    /**
+     * Removes a manually added empty project from Verre, or hides a project discovered from
+     * session history so it no longer appears on the home list.
+     * Returns `true` if permanently removed, or `false` if hidden.
+     */
+    suspend fun removeOrHideProject(project: FfiProject): Result<Boolean> = runCatching {
+        val c = requireClient()
+        if (project.added && project.rootThreadCount == 0u) {
+            try {
+                c.removeProject(project.path)
+                return@runCatching true
+            } catch (_: FfiException.Other) {
+                // Archived/internal sessions may still point at this folder; fall back to hiding.
+                c.updateProject(project.path, name = null, pinned = null, hidden = true)
+                return@runCatching false
+            }
+        }
+        c.updateProject(project.path, name = null, pinned = null, hidden = true)
+        false
+    }.onFailure { reportError(it) }
+
     suspend fun findFiles(cwd: String, query: String): Result<List<String>> = runCatching {
         requireClient().findFiles(cwd, query, 25u)
     }

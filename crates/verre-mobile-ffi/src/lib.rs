@@ -7,9 +7,10 @@ use verre_client::{
 };
 use verre_proto::{
     rpc::{
-        AgentMentionsParams, AgentOptionsParams, FsFindParams, SearchParams, ThreadForkParams,
-        ThreadRespondParams, ThreadSendParams, ThreadSetOptionParams, ThreadStartParams,
-        ThreadUpdateParams, ThreadsListParams, VoiceCleanupParams, VoiceTranscribeParams,
+        AgentMentionsParams, AgentOptionsParams, FsFindParams, ProjectUpdateParams, SearchParams,
+        ThreadForkParams, ThreadRespondParams, ThreadSendParams, ThreadSetOptionParams,
+        ThreadStartParams, ThreadUpdateParams, ThreadsListParams, VoiceCleanupParams,
+        VoiceTranscribeParams,
     },
     RequestResolution,
 };
@@ -857,6 +858,31 @@ impl VerreMobileClient {
             .await
             .map_err(join_err)??;
         Ok(())
+    }
+
+    pub async fn update_project(
+        &self,
+        path: String,
+        name: Option<String>,
+        pinned: Option<bool>,
+        hidden: Option<bool>,
+    ) -> Result<FfiProject, FfiError> {
+        let inner = self.inner.clone();
+        let proj = self
+            .runtime
+            .spawn(async move {
+                inner
+                    .projects_update(ProjectUpdateParams {
+                        path,
+                        name,
+                        pinned,
+                        hidden,
+                    })
+                    .await
+            })
+            .await
+            .map_err(join_err)??;
+        Ok(proj.into())
     }
 }
 

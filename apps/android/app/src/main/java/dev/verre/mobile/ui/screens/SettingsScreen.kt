@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import dev.verre.mobile.data.SessionUiState
 import dev.verre.mobile.data.VerreSessionManager
 import dev.verre.mobile.ffi.FfiConnectionState
+import dev.verre.mobile.ui.components.VerreAgentBadge
 import dev.verre.mobile.ui.components.VerreButton
 import dev.verre.mobile.ui.components.VerreButtonStyle
 import dev.verre.mobile.ui.components.VerreCard
@@ -251,11 +252,17 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(
-                                    text = agent.name,
-                                    style = VerreType.rowTitle,
-                                    color = c.ink,
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    VerreAgentBadge(agentId = agent.id, size = 18.dp)
+                                    Text(
+                                        text = agent.name,
+                                        style = VerreType.rowTitle,
+                                        color = c.ink,
+                                    )
+                                }
                                 Text(
                                     text = buildString {
                                         append(agent.version ?: agent.kind)
