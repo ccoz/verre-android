@@ -893,6 +893,8 @@ internal open class UniffiVTableCallbackInterfaceFfiClientListener(
 
 
 
+
+
 // For large crates we prevent `MethodTooLargeException` (see #2340)
 // N.B. the name of the extension is very misleading, since it is 
 // rather `InterfaceTooLargeException`, caused by too many methods 
@@ -961,6 +963,8 @@ fun uniffi_verre_mobile_ffi_checksum_method_verremobileclient_git_diff(
 fun uniffi_verre_mobile_ffi_checksum_method_verremobileclient_git_status(
 ): Short
 fun uniffi_verre_mobile_ffi_checksum_method_verremobileclient_interrupt_thread(
+): Short
+fun uniffi_verre_mobile_ffi_checksum_method_verremobileclient_list_directory(
 ): Short
 fun uniffi_verre_mobile_ffi_checksum_method_verremobileclient_list_threads(
 ): Short
@@ -1123,6 +1127,8 @@ fun uniffi_verre_mobile_ffi_fn_method_verremobileclient_git_diff(`ptr`: Pointer,
 fun uniffi_verre_mobile_ffi_fn_method_verremobileclient_git_status(`ptr`: Pointer,`cwd`: RustBuffer.ByValue,
 ): Long
 fun uniffi_verre_mobile_ffi_fn_method_verremobileclient_interrupt_thread(`ptr`: Pointer,`threadId`: RustBuffer.ByValue,
+): Long
+fun uniffi_verre_mobile_ffi_fn_method_verremobileclient_list_directory(`ptr`: Pointer,`path`: RustBuffer.ByValue,
 ): Long
 fun uniffi_verre_mobile_ffi_fn_method_verremobileclient_list_threads(`ptr`: Pointer,`projectPath`: RustBuffer.ByValue,`includeArchived`: Byte,`includeChildren`: Byte,`parentId`: RustBuffer.ByValue,`limit`: RustBuffer.ByValue,`cursor`: RustBuffer.ByValue,
 ): Long
@@ -1389,6 +1395,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_verre_mobile_ffi_checksum_method_verremobileclient_interrupt_thread() != 51457.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_verre_mobile_ffi_checksum_method_verremobileclient_list_directory() != 65089.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_verre_mobile_ffi_checksum_method_verremobileclient_list_threads() != 36955.toShort()) {
@@ -2081,6 +2090,8 @@ public interface VerreMobileClientInterface {
     
     suspend fun `interruptThread`(`threadId`: kotlin.String)
     
+    suspend fun `listDirectory`(`path`: kotlin.String?): FfiFsList
+    
     suspend fun `listThreads`(`projectPath`: kotlin.String?, `includeArchived`: kotlin.Boolean, `includeChildren`: kotlin.Boolean, `parentId`: kotlin.String?, `limit`: kotlin.UInt?, `cursor`: kotlin.String?): FfiThreadsPage
     
     suspend fun `loadOlderItems`(`threadId`: kotlin.String, `limit`: kotlin.UInt?): kotlin.Boolean
@@ -2616,6 +2627,27 @@ open class VerreMobileClient: Disposable, AutoCloseable, VerreMobileClientInterf
     
     @Throws(FfiException::class)
     @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
+    override suspend fun `listDirectory`(`path`: kotlin.String?) : FfiFsList {
+        return uniffiRustCallAsync(
+        callWithPointer { thisPtr ->
+            UniffiLib.INSTANCE.uniffi_verre_mobile_ffi_fn_method_verremobileclient_list_directory(
+                thisPtr,
+                FfiConverterOptionalString.lower(`path`),
+            )
+        },
+        { future, callback, continuation -> UniffiLib.INSTANCE.ffi_verre_mobile_ffi_rust_future_poll_rust_buffer(future, callback, continuation) },
+        { future, continuation -> UniffiLib.INSTANCE.ffi_verre_mobile_ffi_rust_future_complete_rust_buffer(future, continuation) },
+        { future -> UniffiLib.INSTANCE.ffi_verre_mobile_ffi_rust_future_free_rust_buffer(future) },
+        // lift function
+        { FfiConverterTypeFfiFsList.lift(it) },
+        // Error FFI converter
+        FfiException.ErrorHandler,
+    )
+    }
+
+    
+    @Throws(FfiException::class)
+    @Suppress("ASSIGNED_BUT_NEVER_ACCESSED_VARIABLE")
     override suspend fun `listThreads`(`projectPath`: kotlin.String?, `includeArchived`: kotlin.Boolean, `includeChildren`: kotlin.Boolean, `parentId`: kotlin.String?, `limit`: kotlin.UInt?, `cursor`: kotlin.String?) : FfiThreadsPage {
         return uniffiRustCallAsync(
         callWithPointer { thisPtr ->
@@ -3142,7 +3174,10 @@ data class FfiAgentInfo (
     var `nativeRename`: kotlin.Boolean, 
     var `nativeDelete`: kotlin.Boolean, 
     var `nativeArchive`: kotlin.Boolean, 
-    var `rateLimits`: List<FfiRateLimit>
+    var `rateLimits`: List<FfiRateLimit>, 
+    var `rateLimitsUpdatedAt`: kotlin.Long?, 
+    var `rateLimitsSource`: kotlin.String?, 
+    var `rateLimitsExternal`: kotlin.Boolean
 ) {
     
     companion object
@@ -3173,6 +3208,9 @@ public object FfiConverterTypeFfiAgentInfo: FfiConverterRustBuffer<FfiAgentInfo>
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterSequenceTypeFfiRateLimit.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -3195,7 +3233,10 @@ public object FfiConverterTypeFfiAgentInfo: FfiConverterRustBuffer<FfiAgentInfo>
             FfiConverterBoolean.allocationSize(value.`nativeRename`) +
             FfiConverterBoolean.allocationSize(value.`nativeDelete`) +
             FfiConverterBoolean.allocationSize(value.`nativeArchive`) +
-            FfiConverterSequenceTypeFfiRateLimit.allocationSize(value.`rateLimits`)
+            FfiConverterSequenceTypeFfiRateLimit.allocationSize(value.`rateLimits`) +
+            FfiConverterOptionalLong.allocationSize(value.`rateLimitsUpdatedAt`) +
+            FfiConverterOptionalString.allocationSize(value.`rateLimitsSource`) +
+            FfiConverterBoolean.allocationSize(value.`rateLimitsExternal`)
     )
 
     override fun write(value: FfiAgentInfo, buf: ByteBuffer) {
@@ -3218,6 +3259,9 @@ public object FfiConverterTypeFfiAgentInfo: FfiConverterRustBuffer<FfiAgentInfo>
             FfiConverterBoolean.write(value.`nativeDelete`, buf)
             FfiConverterBoolean.write(value.`nativeArchive`, buf)
             FfiConverterSequenceTypeFfiRateLimit.write(value.`rateLimits`, buf)
+            FfiConverterOptionalLong.write(value.`rateLimitsUpdatedAt`, buf)
+            FfiConverterOptionalString.write(value.`rateLimitsSource`, buf)
+            FfiConverterBoolean.write(value.`rateLimitsExternal`, buf)
     }
 }
 
@@ -3490,6 +3534,78 @@ public object FfiConverterTypeFfiFilePreview: FfiConverterRustBuffer<FfiFilePrev
             FfiConverterOptionalString.write(value.`mimeType`, buf)
             FfiConverterOptionalString.write(value.`base64`, buf)
             FfiConverterOptionalString.write(value.`unsupportedReason`, buf)
+    }
+}
+
+
+
+data class FfiFsEntry (
+    var `name`: kotlin.String, 
+    var `path`: kotlin.String, 
+    var `isDir`: kotlin.Boolean
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiFsEntry: FfiConverterRustBuffer<FfiFsEntry> {
+    override fun read(buf: ByteBuffer): FfiFsEntry {
+        return FfiFsEntry(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiFsEntry) = (
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterString.allocationSize(value.`path`) +
+            FfiConverterBoolean.allocationSize(value.`isDir`)
+    )
+
+    override fun write(value: FfiFsEntry, buf: ByteBuffer) {
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterString.write(value.`path`, buf)
+            FfiConverterBoolean.write(value.`isDir`, buf)
+    }
+}
+
+
+
+data class FfiFsList (
+    var `path`: kotlin.String, 
+    var `parent`: kotlin.String?, 
+    var `entries`: List<FfiFsEntry>
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiFsList: FfiConverterRustBuffer<FfiFsList> {
+    override fun read(buf: ByteBuffer): FfiFsList {
+        return FfiFsList(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterSequenceTypeFfiFsEntry.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiFsList) = (
+            FfiConverterString.allocationSize(value.`path`) +
+            FfiConverterOptionalString.allocationSize(value.`parent`) +
+            FfiConverterSequenceTypeFfiFsEntry.allocationSize(value.`entries`)
+    )
+
+    override fun write(value: FfiFsList, buf: ByteBuffer) {
+            FfiConverterString.write(value.`path`, buf)
+            FfiConverterOptionalString.write(value.`parent`, buf)
+            FfiConverterSequenceTypeFfiFsEntry.write(value.`entries`, buf)
     }
 }
 
@@ -5959,6 +6075,34 @@ public object FfiConverterSequenceTypeFfiConfigOption: FfiConverterRustBuffer<Li
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeFfiConfigOption.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFfiFsEntry: FfiConverterRustBuffer<List<FfiFsEntry>> {
+    override fun read(buf: ByteBuffer): List<FfiFsEntry> {
+        val len = buf.getInt()
+        return List<FfiFsEntry>(len) {
+            FfiConverterTypeFfiFsEntry.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiFsEntry>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiFsEntry.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiFsEntry>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiFsEntry.write(it, buf)
         }
     }
 }

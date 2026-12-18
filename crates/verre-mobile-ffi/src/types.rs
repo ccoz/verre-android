@@ -6,8 +6,8 @@ use verre_client::{
 };
 use verre_proto::{
     rpc::{
-        AppInfo, AuthSession, FilePreviewContent, GitDiffResult, GitFileChange, GitStatusResult,
-        SearchHit, VoiceStatus, WorkspaceFileResult,
+        AppInfo, AuthSession, FilePreviewContent, FsEntry, FsListResult, GitDiffResult,
+        GitFileChange, GitStatusResult, SearchHit, VoiceStatus, WorkspaceFileResult,
     },
     AgentInfo, AgentKind, AuthState, ConfigCategory, ConfigChoice, ConfigOption, ContentBlock,
     InteractionRequest, Item, ItemKind, MentionKind, MentionTarget, NoticeLevel, PermissionOption,
@@ -197,6 +197,9 @@ pub struct FfiAgentInfo {
     pub native_delete: bool,
     pub native_archive: bool,
     pub rate_limits: Vec<FfiRateLimit>,
+    pub rate_limits_updated_at: Option<i64>,
+    pub rate_limits_source: Option<String>,
+    pub rate_limits_external: bool,
 }
 
 impl From<AgentInfo> for FfiAgentInfo {
@@ -233,6 +236,9 @@ impl From<AgentInfo> for FfiAgentInfo {
             native_delete: v.capabilities.session_management.delete,
             native_archive: v.capabilities.session_management.archive,
             rate_limits: v.rate_limits.into_iter().map(Into::into).collect(),
+            rate_limits_updated_at: v.rate_limits_updated_at,
+            rate_limits_source: v.rate_limits_source,
+            rate_limits_external: v.rate_limits_external,
         }
     }
 }
@@ -1167,6 +1173,40 @@ impl From<RawEntry> for FfiRawEntry {
             ts: v.ts,
             direction,
             text: v.text,
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiFsEntry {
+    pub name: String,
+    pub path: String,
+    pub is_dir: bool,
+}
+
+impl From<FsEntry> for FfiFsEntry {
+    fn from(v: FsEntry) -> Self {
+        Self {
+            name: v.name,
+            path: v.path,
+            is_dir: v.is_dir,
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiFsList {
+    pub path: String,
+    pub parent: Option<String>,
+    pub entries: Vec<FfiFsEntry>,
+}
+
+impl From<FsListResult> for FfiFsList {
+    fn from(v: FsListResult) -> Self {
+        Self {
+            path: v.path,
+            parent: v.parent,
+            entries: v.entries.into_iter().map(Into::into).collect(),
         }
     }
 }

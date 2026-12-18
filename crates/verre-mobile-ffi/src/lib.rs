@@ -687,6 +687,16 @@ impl VerreMobileClient {
         Ok(res.targets.into_iter().map(Into::into).collect())
     }
 
+    pub async fn list_directory(&self, path: Option<String>) -> Result<FfiFsList, FfiError> {
+        let inner = self.inner.clone();
+        let res = self
+            .runtime
+            .spawn(async move { inner.fs_list(path).await })
+            .await
+            .map_err(join_err)??;
+        Ok(res.into())
+    }
+
     pub async fn find_files(
         &self,
         cwd: String,

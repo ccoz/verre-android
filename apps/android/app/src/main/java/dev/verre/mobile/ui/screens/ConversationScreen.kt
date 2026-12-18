@@ -19,6 +19,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -112,8 +114,10 @@ import dev.verre.mobile.ffi.FfiThreadStatus
 import dev.verre.mobile.ffi.FfiThreadTimeline
 import dev.verre.mobile.ffi.FfiTimelineItem
 import dev.verre.mobile.ffi.FfiToolCall
+import dev.verre.mobile.ui.components.ComposerUsageBar
 import dev.verre.mobile.ui.components.DiffStats
 import dev.verre.mobile.ui.components.MdLinkTarget
+import dev.verre.mobile.ui.components.UsageDetailsSheet
 import dev.verre.mobile.ui.components.VerreButton
 import dev.verre.mobile.ui.components.VerreButtonStyle
 import dev.verre.mobile.ui.components.VerreCard
@@ -258,7 +262,7 @@ private suspend fun loadImageAttachmentFromUri(
     }.getOrNull()
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ConversationScreen(
     threadId: String,
@@ -297,6 +301,7 @@ fun ConversationScreen(
     var showOverflowMenu by remember { mutableStateOf(false) }
     var activeOptionPicker by remember { mutableStateOf<FfiConfigOption?>(null) }
     var showExtraOptionsSheet by remember { mutableStateOf(false) }
+    var showUsageDetailsSheet by remember { mutableStateOf(false) }
 
     var fileSuggestions by remember { mutableStateOf<List<String>>(emptyList()) }
     var agentMentionTargets by remember { mutableStateOf<List<FfiMentionTarget>>(emptyList()) }
@@ -852,16 +857,6 @@ fun ConversationScreen(
                     val (primaryOptions, extraOptions) = remember(timeline?.options) {
                         partitionConfigOptions(timeline?.options.orEmpty())
                     }
-                    val contextPct = remember(timeline?.usage?.lastTurn) {
-                        val lt = timeline?.usage?.lastTurn
-                        val used = lt?.contextUsed
-                        val win = lt?.contextWindow
-                        if (used != null && win != null && win > 0uL) {
-                            ((used.toDouble() / win.toDouble()) * 100.0).roundToInt().coerceIn(0, 100)
-                        } else {
-                            null
-                        }
-                    }
 
                     Surface(
                         color = c.composerCard,
@@ -873,8 +868,8 @@ fun ConversationScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 14.dp, end = 10.dp, top = 11.dp, bottom = 9.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                .padding(start = 15.dp, end = 11.dp, top = 14.dp, bottom = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             // Attached image thumbnails & @file chips
                             if (attachedImages.isNotEmpty() || attachedFiles.isNotEmpty()) {
@@ -950,7 +945,11 @@ fun ConversationScreen(
                                 }
                             }
 
-                            Box(modifier = Modifier.fillMaxWidth()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp),
+                            ) {
                                 if (draftText.isEmpty()) {
                                     Text(
                                         text = when {
@@ -965,7 +964,8 @@ fun ConversationScreen(
                                 BasicTextField(
                                     value = draftText,
                                     onValueChange = { draftText = it },
-                                    maxLines = 6,
+                                    minLines = 2,
+                                    maxLines = 8,
                                     textStyle = VerreType.prose.copy(color = c.ink),
                                     cursorBrush = SolidColor(c.ink),
                                     modifier = Modifier.fillMaxWidth(),
@@ -974,42 +974,39 @@ fun ConversationScreen(
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.Bottom,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                // Image attachment button when agent supports image input
-                                if (agent?.imageInput == true) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(30.dp)
-                                            .clip(CircleShape)
-                                            .background(c.subtle)
-                                            .clickable {
-                                                photoPickerLauncher.launch(
-                                                    PickVisualMediaRequest(
-                                                        ActivityResultContracts.PickVisualMedia.ImageOnly,
-                                                    ),
-                                                )
-                                            },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.AddPhotoAlternate,
-                                            contentDescription = "Attach image",
-                                            tint = c.ink2,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    }
-                                }
-
-                                // Fixed-order capability option chips inside composer (matching Composer.tsx)
-                                Row(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .horizontalScroll(rememberScrollState()),
+                                // Wrapping capability option chips & attach button (matches Composer.tsx flex-wrap)
+                                FlowRow(
+                                    modifier = Modifier.weight(1f),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
+                                    if (agent?.imageInput == true) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(RoundedCornerShape(9.dp))
+                                                .background(c.subtle)
+                                                .clickable {
+                                                    photoPickerLauncher.launch(
+                                                        PickVisualMediaRequest(
+                                                            ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                                        ),
+                                                    )
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.AddPhotoAlternate,
+                                                contentDescription = "Attach image",
+                                                tint = c.ink2,
+                                                modifier = Modifier.size(15.dp),
+                                            )
+                                        }
+                                    }
+
                                     primaryOptions.forEach { option ->
                                         val activeChoice =
                                             option.choices.firstOrNull { it.value == option.currentValue }
@@ -1076,128 +1073,118 @@ fun ConversationScreen(
                                             )
                                         }
                                     }
-
-                                    if (contextPct != null) {
-                                        val ctxColor = when {
-                                            contextPct >= 90 -> c.danger
-                                            contextPct >= 75 -> c.attention
-                                            else -> c.faint
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(c.subtle.copy(alpha = 0.7f))
-                                                .padding(horizontal = 7.dp, vertical = 4.dp),
-                                        ) {
-                                            Text(
-                                                text = "$contextPct%",
-                                                style = VerreType.monoSmall.tabular,
-                                                color = ctxColor,
-                                            )
-                                        }
-                                    }
                                 }
 
-                                // Host offline voice button
-                                if (uiState.voiceStatus?.ready == true) {
+                                // Voice & Send/Stop actions anchored bottom-right
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    if (uiState.voiceStatus?.ready == true) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(CircleShape)
+                                                .background(if (recordingVoice) c.dangerTint else c.subtle)
+                                                .clickable(enabled = !transcribingVoice) {
+                                                    if (recordingVoice) {
+                                                        recordingVoice = false
+                                                        val pcm = recorder.stop()
+                                                        if (pcm.isNotEmpty()) {
+                                                            scope.launch {
+                                                                transcribingVoice = true
+                                                                sessionManager.voiceTranscribe(pcm)
+                                                                    .onSuccess { text ->
+                                                                        draftText = if (draftText.isBlank()) {
+                                                                            text
+                                                                        } else {
+                                                                            "$draftText $text"
+                                                                        }
+                                                                    }
+                                                                transcribingVoice = false
+                                                            }
+                                                        }
+                                                    } else {
+                                                        micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                                    }
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (transcribingVoice) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(15.dp),
+                                                    strokeWidth = 2.dp,
+                                                    color = c.ink,
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = if (recordingVoice) Icons.Default.Stop else Icons.Default.Mic,
+                                                    contentDescription = "Voice dictation",
+                                                    tint = if (recordingVoice) c.danger else c.ink2,
+                                                    modifier = Modifier.size(17.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    val hasPayload = draftText.isNotBlank() || attachedImages.isNotEmpty()
+                                    val showStop = isRunning && !hasPayload
+                                    val canSend = !sending && hasPayload
                                     Box(
                                         modifier = Modifier
-                                            .size(34.dp)
+                                            .size(36.dp)
+                                            .alpha(if (showStop || canSend) 1f else 0.32f)
                                             .clip(CircleShape)
-                                            .background(if (recordingVoice) c.dangerTint else c.subtle)
-                                            .clickable(enabled = !transcribingVoice) {
-                                                if (recordingVoice) {
-                                                    recordingVoice = false
-                                                    val pcm = recorder.stop()
-                                                    if (pcm.isNotEmpty()) {
-                                                        scope.launch {
-                                                            transcribingVoice = true
-                                                            sessionManager.voiceTranscribe(pcm)
-                                                                .onSuccess { text ->
-                                                                    draftText = if (draftText.isBlank()) {
-                                                                        text
-                                                                    } else {
-                                                                        "$draftText $text"
-                                                                    }
-                                                                }
-                                                            transcribingVoice = false
-                                                        }
-                                                    }
+                                            .background(if (showStop) c.danger else c.inkFill)
+                                            .clickable(enabled = showStop || canSend) {
+                                                if (showStop) {
+                                                    scope.launch { sessionManager.interruptThread(threadId) }
                                                 } else {
-                                                    micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                                    val textToSend = draftText
+                                                    val filesToSend = attachedFiles.toList()
+                                                    val imagesToSend = attachedImages.toList()
+                                                    draftText = ""
+                                                    attachedFiles.clear()
+                                                    attachedImages.clear()
+                                                    sessionManager.clearDraft(threadId)
+                                                    scope.launch {
+                                                        sending = true
+                                                        val res = sessionManager.sendMessage(
+                                                            threadId = threadId,
+                                                            text = textToSend,
+                                                            files = filesToSend,
+                                                            images = imagesToSend.map { it.attachment },
+                                                        )
+                                                        if (res.isFailure && draftText.isEmpty()) {
+                                                            draftText = textToSend
+                                                            attachedFiles.addAll(filesToSend)
+                                                            attachedImages.addAll(imagesToSend)
+                                                            sessionManager.saveDraft(threadId, textToSend, filesToSend)
+                                                        }
+                                                        sending = false
+                                                    }
                                                 }
                                             },
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        if (transcribingVoice) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(15.dp),
-                                                strokeWidth = 2.dp,
-                                                color = c.ink,
-                                            )
-                                        } else {
-                                            Icon(
-                                                imageVector = if (recordingVoice) Icons.Default.Stop else Icons.Default.Mic,
-                                                contentDescription = "Voice dictation",
-                                                tint = if (recordingVoice) c.danger else c.ink2,
-                                                modifier = Modifier.size(17.dp),
-                                            )
-                                        }
+                                        Icon(
+                                            imageVector = if (showStop) Icons.Default.Stop else Icons.Default.ArrowUpward,
+                                            contentDescription = if (showStop) "Stop" else "Send",
+                                            tint = if (showStop) Color.White else c.onFill,
+                                            modifier = Modifier.size(18.dp),
+                                        )
                                     }
-                                }
-
-                                // Monochrome circular Send / Stop button
-                                val hasPayload = draftText.isNotBlank() || attachedImages.isNotEmpty()
-                                val showStop = isRunning && !hasPayload
-                                val canSend = !sending && hasPayload
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .alpha(if (showStop || canSend) 1f else 0.32f)
-                                        .clip(CircleShape)
-                                        .background(if (showStop) c.danger else c.inkFill)
-                                        .clickable(enabled = showStop || canSend) {
-                                            if (showStop) {
-                                                scope.launch { sessionManager.interruptThread(threadId) }
-                                            } else {
-                                                val textToSend = draftText
-                                                val filesToSend = attachedFiles.toList()
-                                                val imagesToSend = attachedImages.toList()
-                                                draftText = ""
-                                                attachedFiles.clear()
-                                                attachedImages.clear()
-                                                sessionManager.clearDraft(threadId)
-                                                scope.launch {
-                                                    sending = true
-                                                    val res = sessionManager.sendMessage(
-                                                        threadId = threadId,
-                                                        text = textToSend,
-                                                        files = filesToSend,
-                                                        images = imagesToSend.map { it.attachment },
-                                                    )
-                                                    if (res.isFailure && draftText.isEmpty()) {
-                                                        // Restore draft on immediate failure so input isn't lost.
-                                                        draftText = textToSend
-                                                        attachedFiles.addAll(filesToSend)
-                                                        attachedImages.addAll(imagesToSend)
-                                                        sessionManager.saveDraft(threadId, textToSend, filesToSend)
-                                                    }
-                                                    sending = false
-                                                }
-                                            }
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = if (showStop) Icons.Default.Stop else Icons.Default.ArrowUpward,
-                                        contentDescription = if (showStop) "Stop" else "Send",
-                                        tint = if (showStop) Color.White else c.onFill,
-                                        modifier = Modifier.size(18.dp),
-                                    )
                                 }
                             }
                         }
                     }
+
+                    // Below-composer context meter & agent rate-limit strip (reusing Verre's pushed data, zero extra RPCs)
+                    ComposerUsageBar(
+                        usage = timeline?.usage,
+                        agent = agent,
+                        onOpenDetails = { showUsageDetailsSheet = true },
+                    )
                 }
             }
         },
@@ -1387,6 +1374,14 @@ fun ConversationScreen(
                 }
             },
             onDismiss = { activeOptionPicker = null },
+        )
+    }
+
+    if (showUsageDetailsSheet) {
+        UsageDetailsSheet(
+            usage = timeline?.usage,
+            agent = agent,
+            onDismiss = { showUsageDetailsSheet = false },
         )
     }
 }

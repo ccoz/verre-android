@@ -14,12 +14,16 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -32,9 +36,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.PushPin
@@ -77,14 +86,18 @@ import dev.verre.mobile.ffi.FfiAgentInfo
 import dev.verre.mobile.ffi.FfiConfigCategory
 import dev.verre.mobile.ffi.FfiConfigOption
 import dev.verre.mobile.ffi.FfiConnectionState
+import dev.verre.mobile.ffi.FfiFsList
 import dev.verre.mobile.ffi.FfiProject
 import dev.verre.mobile.ffi.FfiSearchHit
 import dev.verre.mobile.ffi.FfiThreadStatus
 import dev.verre.mobile.ffi.FfiThreadSummary
+import dev.verre.mobile.ui.components.ComposerUsageBar
+import dev.verre.mobile.ui.components.UsageDetailsSheet
 import dev.verre.mobile.ui.components.VerreButton
 import dev.verre.mobile.ui.components.VerreButtonStyle
 import dev.verre.mobile.ui.components.VerreCard
 import dev.verre.mobile.ui.components.VerreCircleIconButton
+import dev.verre.mobile.ui.components.VerreHairlineDivider
 import dev.verre.mobile.ui.components.VerreInputField
 import dev.verre.mobile.ui.components.VerreOptionPickerSheet
 import dev.verre.mobile.ui.components.VerrePill
@@ -546,6 +559,7 @@ fun ThreadsScreen(
             agents = uiState.agents.filter { it.installed },
             projects = visibleProjects,
             initialProjectPath = selectedProjectPath,
+            canManageHost = uiState.appInfo?.manageHost == true,
             sessionManager = sessionManager,
             onDismiss = { showNewThreadSheet = false },
             onStarted = { threadId ->
@@ -870,12 +884,13 @@ private fun agentMonogram(agentId: String): String {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun NewThreadSheet(
     agents: List<FfiAgentInfo>,
     projects: List<FfiProject>,
     initialProjectPath: String?,
+    canManageHost: Boolean,
     sessionManager: VerreSessionManager,
     onDismiss: () -> Unit,
     onStarted: (String) -> Unit,
@@ -890,7 +905,16 @@ private fun NewThreadSheet(
     var options by remember { mutableStateOf<List<FfiConfigOption>>(emptyList()) }
     val selectedOptionValues = remember { mutableStateMapOf<String, String>() }
     var activePickerOption by remember { mutableStateOf<FfiConfigOption?>(null) }
+    var showFolderPicker by remember { mutableStateOf(false) }
+    var showUsageDetails by remember { mutableStateOf(false) }
     var starting by remember { mutableStateOf(false) }
+
+    val selectedAgent = remember(agents, selectedAgentId) {
+        agents.firstOrNull { it.id == selectedAgentId }
+    }
+    val selectedIsCustomFolder = remember(selectedCwd, projects) {
+        selectedCwd.isNotBlank() && projects.none { it.path == selectedCwd }
+    }
 
     LaunchedEffect(selectedAgentId, selectedCwd) {
         if (selectedAgentId.isBlank()) return@LaunchedEffect
@@ -914,6 +938,7 @@ private fun NewThreadSheet(
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -938,31 +963,55 @@ private fun NewThreadSheet(
                 }
             }
 
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                VerrePill(
-                    label = "Quick chat",
-                    selected = selectedCwd.isEmpty(),
-                    onClick = { selectedCwd = "" },
-                )
-                projects.forEach { proj ->
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     VerrePill(
-                        label = proj.name,
-                        selected = selectedCwd == proj.path,
-                        onClick = { selectedCwd = proj.path },
+                        label = "Quick chat",
+                        selected = selectedCwd.isEmpty(),
+                        onClick = { selectedCwd = "" },
+                    )
+                    if (selectedIsCustomFolder) {
+                        VerrePill(
+                            label = selectedCwd.substringAfterLast('/').substringAfterLast('\\').ifBlank { selectedCwd },
+                            selected = true,
+                            onClick = { showFolderPicker = true },
+                        )
+                    }
+                    projects.forEach { proj ->
+                        VerrePill(
+                            label = proj.name,
+                            selected = selectedCwd == proj.path,
+                            onClick = { selectedCwd = proj.path },
+                        )
+                    }
+                    VerrePill(
+                        label = if (canManageHost) "+ Add folder" else "+ Browse folder",
+                        selected = false,
+                        trailingIcon = Icons.Default.CreateNewFolder,
+                        onClick = { showFolderPicker = true },
+                    )
+                }
+                if (selectedCwd.isNotBlank()) {
+                    Text(
+                        text = selectedCwd,
+                        style = VerreType.monoSmall,
+                        color = c.faint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 2.dp),
                     )
                 }
             }
 
             if (options.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     options.forEach { opt ->
                         if (opt.choices.isNotEmpty()) {
@@ -1015,7 +1064,13 @@ private fun NewThreadSheet(
                 placeholder = "What would you like to work on?",
                 singleLine = false,
                 minLines = 3,
-                maxLines = 6,
+                maxLines = 7,
+            )
+
+            ComposerUsageBar(
+                usage = null,
+                agent = selectedAgent,
+                onOpenDetails = { showUsageDetails = true },
             )
 
             VerreButton(
@@ -1046,6 +1101,20 @@ private fun NewThreadSheet(
         }
     }
 
+    if (showFolderPicker) {
+        HostFolderPickerSheet(
+            projects = projects,
+            initialPath = selectedCwd.ifBlank { if (canManageHost) null else projects.firstOrNull()?.path },
+            canManageHost = canManageHost,
+            sessionManager = sessionManager,
+            onChoose = { path ->
+                selectedCwd = path
+                showFolderPicker = false
+            },
+            onDismiss = { showFolderPicker = false },
+        )
+    }
+
     activePickerOption?.let { opt ->
         val currentVal = selectedOptionValues[opt.id] ?: opt.currentValue
         VerreOptionPickerSheet(
@@ -1057,6 +1126,310 @@ private fun NewThreadSheet(
             },
             onDismiss = { activePickerOption = null },
         )
+    }
+
+    if (showUsageDetails) {
+        UsageDetailsSheet(
+            usage = null,
+            agent = selectedAgent,
+            onDismiss = { showUsageDetails = false },
+        )
+    }
+}
+
+/**
+ * Host directory browser matching Verre Desktop's FolderBrowser.tsx:
+ * - When `canManageHost` is true (HTTPS manager pairing), browses anywhere on the host via `fs.list`
+ *   and registers the chosen folder via `projects.add`.
+ * - For standard paired devices, browses subdirectories inside any known project root and lets the
+ *   user start a conversation in that subdirectory.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HostFolderPickerSheet(
+    projects: List<FfiProject>,
+    initialPath: String?,
+    canManageHost: Boolean,
+    sessionManager: VerreSessionManager,
+    onChoose: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val c = VerrePalette.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+
+    var currentPath by remember(initialPath) { mutableStateOf(initialPath) }
+    var typedPath by remember(initialPath) { mutableStateOf(initialPath.orEmpty()) }
+    var listing by remember { mutableStateOf<FfiFsList?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var adding by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun loadDir(path: String?) {
+        if (!canManageHost && path.isNullOrBlank()) {
+            listing = null
+            error = null
+            return
+        }
+        scope.launch {
+            loading = true
+            error = null
+            sessionManager.listDirectory(path?.takeIf { it.isNotBlank() })
+                .onSuccess { res ->
+                    listing = res
+                    typedPath = res.path
+                }
+                .onFailure { err ->
+                    error = err.message ?: "Failed to list directory"
+                }
+            loading = false
+        }
+    }
+
+    LaunchedEffect(currentPath) {
+        loadDir(currentPath)
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = c.desk,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.84f)
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = if (canManageHost) "Choose or Add Host Folder" else "Browse Project Subfolder",
+                    style = VerreType.navTitle,
+                    color = c.ink,
+                )
+                Text(
+                    text = if (canManageHost) {
+                        "Browse the remote host or enter an existing directory path to add as a project."
+                    } else {
+                        "Paired devices can browse subfolders inside existing projects. Adding folders outside known projects requires HTTPS host management (or use Quick chat for an auto-created folder)."
+                    },
+                    style = VerreType.caption,
+                    color = c.ink3,
+                )
+            }
+
+            // Quick jump pills for existing project roots
+            if (projects.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (canManageHost) {
+                        VerrePill(
+                            label = "Home",
+                            selected = currentPath == null,
+                            onClick = { currentPath = null },
+                        )
+                    }
+                    projects.forEach { proj ->
+                        VerrePill(
+                            label = proj.name,
+                            selected = listing?.path == proj.path,
+                            onClick = { currentPath = proj.path },
+                        )
+                    }
+                }
+            }
+
+            // Up button + direct path input + Go
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val parentPath = listing?.parent
+                VerreCircleIconButton(
+                    icon = Icons.Default.ArrowUpward,
+                    contentDescription = "Parent folder",
+                    size = 36.dp,
+                    iconSize = 17.dp,
+                    enabled = parentPath != null,
+                    onClick = { parentPath?.let { currentPath = it } },
+                )
+                VerreInputField(
+                    value = typedPath,
+                    onValueChange = { typedPath = it },
+                    placeholder = "/path/to/folder",
+                    modifier = Modifier.weight(1f),
+                )
+                VerreButton(
+                    text = "Go",
+                    style = VerreButtonStyle.Subtle,
+                    compact = true,
+                    enabled = typedPath.isNotBlank() && !loading,
+                    onClick = { currentPath = typedPath.trim() },
+                )
+            }
+
+            if (error != null) {
+                VerreCard(
+                    backgroundColor = c.dangerTint,
+                    borderColor = c.dangerBorder,
+                    cornerRadius = 12.dp,
+                    padding = PaddingValues(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(text = error!!, style = VerreType.caption, color = c.danger)
+                }
+            }
+
+            // Directory entries list
+            VerreCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                padding = PaddingValues(0.dp),
+            ) {
+                when {
+                    loading -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(32.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(22.dp),
+                                strokeWidth = 2.dp,
+                                color = c.ink,
+                            )
+                        }
+                    }
+                    listing == null -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Select a project root above or enter a directory path.",
+                                style = VerreType.facts,
+                                color = c.faint,
+                            )
+                        }
+                    }
+                    listing!!.entries.isEmpty() -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "This folder is empty.",
+                                style = VerreType.facts,
+                                color = c.faint,
+                            )
+                        }
+                    }
+                    else -> {
+                        LazyColumn(
+                            contentPadding = PaddingValues(vertical = 4.dp),
+                        ) {
+                            items(listing!!.entries, key = { it.path }) { entry ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .then(
+                                            if (entry.isDir) {
+                                                Modifier.clickable { currentPath = entry.path }
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = if (entry.isDir) Icons.Default.Folder else Icons.Default.Description,
+                                        contentDescription = null,
+                                        tint = if (entry.isDir) c.ink2 else c.faint,
+                                        modifier = Modifier.size(17.dp),
+                                    )
+                                    Text(
+                                        text = entry.name,
+                                        style = VerreType.body,
+                                        color = if (entry.isDir) c.ink else c.faint,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (entry.isDir) {
+                                        Icon(
+                                            imageVector = Icons.Default.ChevronRight,
+                                            contentDescription = null,
+                                            tint = c.faint,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
+                                VerreHairlineDivider(modifier = Modifier.padding(start = 38.dp))
+                            }
+                        }
+                    }
+                }
+            }
+
+            val chosenPath = listing?.path?.takeIf { it.isNotBlank() } ?: typedPath.trim()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                VerreButton(
+                    text = "Cancel",
+                    style = VerreButtonStyle.Subtle,
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                )
+                VerreButton(
+                    text = if (canManageHost) "Add & Use Folder" else "Use Folder",
+                    style = VerreButtonStyle.InkFill,
+                    enabled = chosenPath.isNotBlank() && !adding && !loading,
+                    loading = adding,
+                    onClick = {
+                        scope.launch {
+                            adding = true
+                            error = null
+                            if (canManageHost) {
+                                sessionManager.addProject(chosenPath)
+                                    .onSuccess { proj -> onChoose(proj.path) }
+                                    .onFailure { err ->
+                                        error = err.message ?: "Could not add project folder"
+                                    }
+                            } else {
+                                // Verify directory is inside a known project root via fs.list before using.
+                                sessionManager.listDirectory(chosenPath)
+                                    .onSuccess { res -> onChoose(res.path) }
+                                    .onFailure { err ->
+                                        error = err.message ?: "Directory is unavailable to this paired device"
+                                    }
+                            }
+                            adding = false
+                        }
+                    },
+                    modifier = Modifier.weight(2f),
+                )
+            }
+        }
     }
 }
 

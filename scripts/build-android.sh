@@ -36,10 +36,10 @@ if [ "$MODE" = "release" ]; then
     build -p verre-mobile-ffi --release
 
   echo "==> Generating UniFFI Kotlin bindings"
-  cargo build -p verre-mobile-ffi --release
+  cargo build -p verre-mobile-ffi
   cargo run -p verre-mobile-ffi --features bindgen --bin uniffi-bindgen -- \
     generate \
-    --library target/release/libverre_mobile_ffi.so \
+    --library target/debug/libverre_mobile_ffi.so \
     --config crates/verre-mobile-ffi/uniffi.toml \
     --language kotlin \
     --out-dir "$KOTLIN_OUT"

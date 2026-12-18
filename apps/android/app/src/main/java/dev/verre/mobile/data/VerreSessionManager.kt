@@ -22,6 +22,7 @@ import dev.verre.mobile.ffi.FfiConfigOption
 import dev.verre.mobile.ffi.FfiConnectionState
 import dev.verre.mobile.ffi.FfiException
 import dev.verre.mobile.ffi.FfiFilePreview
+import dev.verre.mobile.ffi.FfiFsList
 import dev.verre.mobile.ffi.FfiGitDiff
 import dev.verre.mobile.ffi.FfiGitStatus
 import dev.verre.mobile.ffi.FfiImageAttachment
@@ -567,6 +568,14 @@ class VerreSessionManager(private val appContext: Context) {
 
     suspend fun agentMentions(agentId: String, cwd: String): Result<List<FfiMentionTarget>> =
         runCatching { requireClient().agentMentions(agentId, cwd) }
+
+    suspend fun listDirectory(path: String?): Result<FfiFsList> = runCatching {
+        requireClient().listDirectory(path)
+    }
+
+    suspend fun addProject(path: String): Result<FfiProject> = runCatching {
+        requireClient().addProject(path)
+    }
 
     suspend fun findFiles(cwd: String, query: String): Result<List<String>> = runCatching {
         requireClient().findFiles(cwd, query, 25u)
