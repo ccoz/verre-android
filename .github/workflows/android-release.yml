@@ -179,9 +179,13 @@ jobs:
 
       - name: Build Android APKs
         working-directory: apps/android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [[ "${{ steps.signing.outputs.has_release_key }}" == "true" ]]; then
-            SKIP_GRADLE_RELEASE_SIGNING=true gradle assembleRelease assembleDebug \
+            gradle assembleRelease assembleDebug \
               -PverreVersionName="${{ steps.version.outputs.name }}" \
               -PverreVersionCode="${{ steps.version.outputs.code }}"
           else
@@ -190,18 +194,26 @@ jobs:
               -PverreVersionCode="${{ steps.version.outputs.code }}"
           fi
 
-      - name: Align, sign (V1+V2+V3), and verify release APK
+      - name: Verify signed release APK (16 KB align + CERT.RSA + V1/V2/V3)
         if: steps.signing.outputs.has_release_key == 'true'
-        env:
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          chmod +x scripts/sign-android.sh
-          ./scripts/sign-android.sh \
-            apps/android/app/build/outputs/apk/release/app-release-unsigned.apk \
-            apps/android/app/build/outputs/apk/release/app-release.apk
-          rm -f apps/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          APK="apps/android/app/build/outputs/apk/release/app-release.apk"
+          BUILD_TOOLS="${ANDROID_HOME}/build-tools/35.0.0"
+          test -f "$APK"
+          unzip -l "$APK" | grep -q "META-INF/CERT\.RSA"
+          unzip -l "$APK" | grep -q "META-INF/CERT\.SF"
+          "$BUILD_TOOLS/zipalign" -c -P 16 4 "$APK"
+          VERIFY_OUT="$("$BUILD_TOOLS/apksigner" verify --verbose --min-sdk-version 21 --print-certs "$APK" 2>&1)"
+          echo "$VERIFY_OUT"
+          for scheme in \
+            "Verified using v1 scheme (JAR signing): true" \
+            "Verified using v2 scheme (APK Signature Scheme v2): true" \
+            "Verified using v3 scheme (APK Signature Scheme v3): true"; do
+            if ! grep -Fq "$scheme" <<< "$VERIFY_OUT"; then
+              echo "::error::Signature check failed — missing '$scheme'"
+              exit 1
+            fi
+          done
 
       - name: Stage APK outputs and checksums
         run: |

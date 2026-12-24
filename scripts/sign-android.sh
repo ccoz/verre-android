@@ -106,6 +106,7 @@ echo "==> Signing APK (V1 + V2 + V3) with $(basename "$BUILD_TOOLS")/apksigner"
   --ks-key-alias "$ANDROID_KEY_ALIAS" \
   --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
   --key-pass env:ANDROID_KEY_PASSWORD \
+  --v1-signer-name CERT \
   --v1-signing-enabled true \
   --v2-signing-enabled true \
   --v3-signing-enabled true \
