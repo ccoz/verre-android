@@ -112,6 +112,7 @@ android {
                 "/META-INF/{AL2.0,LGPL2.1}",
                 "/META-INF/*.version",
                 "/META-INF/version-control-info.textproto",
+                "/META-INF/com/android/build/gradle/**",
             )
         }
     }
