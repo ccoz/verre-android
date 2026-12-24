@@ -1,0 +1,29 @@
+[package]
+name = "verre-mobile-ffi"
+description = "UniFFI bridge exposing verre-client to native Android (Kotlin) and iOS clients"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+name = "verre_mobile_ffi"
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi_bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+default = []
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+serde_json.workspace = true
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+uniffi = { version = "0.29", features = ["tokio"] }
+verre-client = { path = "../verre-client" }
+verre-proto = { path = "../verre-proto" }
