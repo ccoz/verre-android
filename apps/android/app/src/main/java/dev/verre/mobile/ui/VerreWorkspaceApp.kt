@@ -28,13 +28,9 @@ import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -47,7 +43,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -141,7 +136,6 @@ fun VerreWorkspaceApp(
 
     // Core workspace state (mirrors VerreRemoteApp fields 1:1)
     var tabletSidebarOpen by remember { mutableStateOf(true) }
-    val phoneDrawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     var collapsedProjects by remember { mutableStateOf(setOf<String>()) }
     var activeThreadId by remember { mutableStateOf<String?>(null) }
     var creatingNewThread by remember { mutableStateOf(false) }
@@ -465,13 +459,32 @@ fun VerreWorkspaceApp(
         val isWideTablet = maxWidth >= 960.dp
         val isTablet = maxWidth >= 600.dp
         val horizontalPad = if (isTablet) 24.dp else 14.dp
+        val inPhoneWorkspace = !isTablet && (creatingNewThread || activeThreadId != null)
 
-        // Back key hierarchy: close inspector -> close phone sidebar -> close find bar
-        BackHandler(enabled = drawerOpen || (!isTablet && phoneDrawerState.isOpen) || findOpen) {
+        fun returnToSidebarHome() {
+            activeThreadId?.let { prevId ->
+                sessionManager.saveDraft(prevId, draft, fileMentions)
+            }
+            drawerOpen = false
+            findOpen = false
+            renamingThreadId = null
+            creatingNewThread = false
+            activeThreadId = null
+        }
+
+        // On tablets, skip the empty "Select a conversation" placeholder once connected and land directly on NewThreadView.
+        LaunchedEffect(isTablet, uiState.activeHost?.origin, connected, activeThreadId, creatingNewThread) {
+            if (isTablet && uiState.activeHost != null && activeThreadId == null && !creatingNewThread) {
+                startNewThreadFlow(null)
+            }
+        }
+
+        // Back key hierarchy: close inspector -> close find bar -> return to sidebar home on phone
+        BackHandler(enabled = drawerOpen || findOpen || inPhoneWorkspace) {
             when {
                 drawerOpen -> drawerOpen = false
-                !isTablet && phoneDrawerState.isOpen -> scope.launch { phoneDrawerState.close() }
                 findOpen -> findOpen = false
+                inPhoneWorkspace -> returnToSidebarHome()
             }
         }
 
@@ -491,9 +504,9 @@ fun VerreWorkspaceApp(
                 searchQuery = searchQuery,
                 searchHits = searchHits,
                 showArchived = showArchived,
+                showCollapseButton = isTablet,
                 onCollapseSidebar = {
                     if (isTablet) tabletSidebarOpen = false
-                    else scope.launch { phoneDrawerState.close() }
                 },
                 onSearchOpenChange = { searchOpen = it },
                 onSearchQueryChange = { searchQuery = it },
@@ -512,11 +525,9 @@ fun VerreWorkspaceApp(
                 },
                 onNewThread = { projPath ->
                     startNewThreadFlow(projPath)
-                    if (!isTablet) scope.launch { phoneDrawerState.close() }
                 },
                 onSelectThread = { tid ->
                     selectThread(tid)
-                    if (!isTablet) scope.launch { phoneDrawerState.close() }
                 },
                 onTogglePinThread = { tid, pinned ->
                     scope.launch { sessionManager.updateThread(tid, pinned = pinned) }
@@ -533,17 +544,14 @@ fun VerreWorkspaceApp(
                 },
                 onAddProject = { folderBrowserTarget = FolderBrowserTarget.Sidebar },
                 onOpenSettings = {
-                    if (!isTablet) scope.launch { phoneDrawerState.close() }
                     settingsDialogOpen = true
                 },
                 onOpenHosts = {
-                    if (!isTablet) scope.launch { phoneDrawerState.close() }
                     hostsInitialLink = null
                     hostsDialogOpen = true
                 },
                 onSwitchHost = { host ->
                     sessionManager.connectToHost(host)
-                    if (!isTablet) scope.launch { phoneDrawerState.close() }
                 },
                 onReconnect = {
                     uiState.activeHost?.let { sessionManager.connectToHost(it) }
@@ -643,6 +651,7 @@ fun VerreWorkspaceApp(
             ) {
                 WorkspaceHeader(
                     sidebarOpen = isTablet && tabletSidebarOpen,
+                    showBackToHome = !isTablet,
                     connected = connected,
                     creatingNewThread = creatingNewThread,
                     activeThread = activeSummary,
@@ -656,7 +665,7 @@ fun VerreWorkspaceApp(
                     renameDraft = renameDraft,
                     onExpandSidebar = {
                         if (isTablet) tabletSidebarOpen = true
-                        else scope.launch { phoneDrawerState.open() }
+                        else returnToSidebarHome()
                     },
                     onNewChat = { startNewThreadFlow(null) },
                     onOpenHosts = {
@@ -1202,20 +1211,9 @@ fun VerreWorkspaceApp(
                 }
             }
         } else {
-            // Phone layout: ModalNavigationDrawer with exact same VerreSidebar + Main Workspace + Overlay Inspector
-            ModalNavigationDrawer(
-                drawerState = phoneDrawerState,
-                drawerContent = {
-                    ModalDrawerSheet(
-                        modifier = Modifier.width(304.dp),
-                        drawerContainerColor = c.sidebarBg,
-                        drawerShape = RectangleShape,
-                    ) {
-                        sidebarContent()
-                    }
-                },
-            ) {
-                Box(modifier = Modifier.fillMaxSize()) {
+            // Phone layout: Sidebar is the home screen; selecting a thread or New Chat opens the workspace.
+            Box(modifier = Modifier.fillMaxSize()) {
+                if (inPhoneWorkspace) {
                     mainWorkspaceContent()
                     if (drawerOpen) {
                         Box(
@@ -1226,6 +1224,8 @@ fun VerreWorkspaceApp(
                             inspectorContent()
                         }
                     }
+                } else {
+                    sidebarContent()
                 }
             }
         }

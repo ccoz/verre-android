@@ -27,11 +27,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
@@ -93,6 +95,7 @@ fun VerreSidebar(
     searchQuery: String,
     searchHits: List<FfiSearchHit>?,
     showArchived: Boolean,
+    showCollapseButton: Boolean = true,
     onCollapseSidebar: () -> Unit,
     onSearchOpenChange: (Boolean) -> Unit,
     onSearchQueryChange: (String) -> Unit,
@@ -174,14 +177,14 @@ fun VerreSidebar(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        // 46dp integrated top bar matching Verre desktop
+        // 46dp integrated top bar matching Verre desktop + Manage hosts button
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(46.dp)
                 .padding(start = 14.dp, end = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             VerreLensMark(size = 16.dp)
             Text(
@@ -190,14 +193,23 @@ fun VerreSidebar(
                 color = c.foreground,
             )
             Spacer(Modifier.weight(1f))
-            Box(
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(RoundedCornerShape(VerreRadius.sm))
-                    .clickable(onClick = onCollapseSidebar),
-                contentAlignment = Alignment.Center,
-            ) {
-                VerreDrawerIcon(size = 16.dp, tint = c.mutedForeground)
+            VerreButton(
+                text = s.headerManageHosts,
+                onClick = onOpenHosts,
+                icon = Icons.Outlined.Dns,
+                variant = VerreButtonVariant.Ghost,
+                small = true,
+            )
+            if (showCollapseButton) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(VerreRadius.sm))
+                        .clickable(onClick = onCollapseSidebar),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    VerreDrawerIcon(size = 16.dp, tint = c.mutedForeground)
+                }
             }
         }
 
@@ -334,12 +346,25 @@ fun VerreSidebar(
                 }
             } else if (activeHost == null) {
                 item(key = "no-host") {
-                    Text(
-                        text = s.sidebarEmptyNoHost,
-                        style = VerreType.sm,
-                        color = c.mutedForeground,
-                        modifier = Modifier.padding(12.dp),
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            text = s.sidebarEmptyNoHost,
+                            style = VerreType.sm,
+                            color = c.mutedForeground,
+                        )
+                        VerreButton(
+                            text = s.welcomeCta,
+                            onClick = onOpenHosts,
+                            icon = Icons.Outlined.Link,
+                            variant = VerreButtonVariant.Primary,
+                            small = true,
+                        )
+                    }
                 }
             } else {
                 // Pinned section

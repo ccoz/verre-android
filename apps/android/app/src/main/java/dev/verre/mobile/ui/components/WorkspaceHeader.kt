@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.CallSplit
 import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Archive
@@ -65,6 +66,7 @@ enum class InspectorTab { Git, File, Raw, Side }
 @Composable
 fun WorkspaceHeader(
     sidebarOpen: Boolean,
+    showBackToHome: Boolean = false,
     connected: Boolean,
     creatingNewThread: Boolean,
     activeThread: FfiThreadSummary?,
@@ -112,23 +114,33 @@ fun WorkspaceHeader(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (!sidebarOpen) {
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(RoundedCornerShape(VerreRadius.sm))
-                    .clickable(onClick = onExpandSidebar),
-                contentAlignment = Alignment.Center,
-            ) {
-                VerreDrawerIcon(size = 16.dp, tint = c.mutedForeground)
+            if (showBackToHome) {
+                VerreIconButton(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = s.sidebarExpandTooltip,
+                    onClick = onExpandSidebar,
+                    size = 32.dp,
+                    iconSize = 18.dp,
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(VerreRadius.sm))
+                        .clickable(onClick = onExpandSidebar),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    VerreDrawerIcon(size = 16.dp, tint = c.mutedForeground)
+                }
+                VerreIconButton(
+                    icon = Icons.Outlined.Edit,
+                    contentDescription = s.sidebarNewChat,
+                    onClick = onNewChat,
+                    enabled = connected,
+                    size = 30.dp,
+                    iconSize = 16.dp,
+                )
             }
-            VerreIconButton(
-                icon = Icons.Outlined.Edit,
-                contentDescription = s.sidebarNewChat,
-                onClick = onNewChat,
-                enabled = connected,
-                size = 30.dp,
-                iconSize = 16.dp,
-            )
         }
 
         when {
