@@ -45,7 +45,7 @@ import dev.verre.mobile.ffi.pairWithServer
 import dev.verre.mobile.ffi.parsePairingLink
 import dev.verre.mobile.ffi.probeServerHealth
 import dev.verre.mobile.service.VerreMonitorService
-import dev.verre.mobile.ui.theme.resolveStrings
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -90,7 +90,6 @@ data class SessionUiState(
     val pendingSend: PendingSend? = null,
     val backgroundMonitorEnabled: Boolean = false,
     val powerMode: BackgroundPowerMode = BackgroundPowerMode.SMART_SAVER,
-    val fontScaleMode: FontScaleMode = FontScaleMode.SYSTEM,
     val notificationsEnabled: Boolean = true,
     val notifyApprovals: Boolean = true,
     val notifyCompleted: Boolean = true,
@@ -111,7 +110,6 @@ class VerreSessionManager(private val appContext: Context) {
             activeHost = hostStore.activeHost(),
             backgroundMonitorEnabled = hostStore.backgroundMonitorEnabled(),
             powerMode = hostStore.backgroundPowerMode(),
-            fontScaleMode = hostStore.fontScaleMode(),
             notificationsEnabled = hostStore.notificationsEnabled(),
             notifyApprovals = hostStore.notifyApprovals(),
             notifyCompleted = hostStore.notifyCompleted(),
@@ -143,7 +141,7 @@ class VerreSessionManager(private val appContext: Context) {
     private var client: VerreMobileClient? = null
 
     @Volatile
-    private var appVisible: Boolean = true
+    private var appVisible: Boolean = false
 
     @Volatile
     private var suspendedForPower: Boolean = false
@@ -181,13 +179,19 @@ class VerreSessionManager(private val appContext: Context) {
                 client?.setVisible(true)
                 client?.probeConnection(resetBackoff = false)
             }
-            if (_state.value.powerMode != BackgroundPowerMode.ALWAYS_CONNECTED && monitorServiceRunning) {
+            if (_state.value.powerMode == BackgroundPowerMode.ALWAYS_CONNECTED && client != null) {
+                startOrUpdateMonitorService(activeTaskCount())
+            } else if (monitorServiceRunning || VerreMonitorService.isRunning()) {
                 stopMonitorService()
             }
         } else {
             client?.setVisible(false)
             evaluateBackgroundPowerPolicy()
         }
+    }
+
+    fun onMonitorServiceStopped() {
+        monitorServiceRunning = false
     }
 
     fun pauseFromNotification() {
@@ -206,6 +210,12 @@ class VerreSessionManager(private val appContext: Context) {
         }
     }
 
+    private fun isZhLocale(language: AppLanguage = _state.value.appLanguage): Boolean = when (language) {
+        AppLanguage.ZH_CN -> true
+        AppLanguage.EN_US -> false
+        AppLanguage.SYSTEM -> Locale.getDefault().language.startsWith("zh", ignoreCase = true)
+    }
+
     private fun activeTaskCount(threads: List<FfiThreadSummary> = _state.value.threads): Int =
         threads.count {
             !it.archived && (it.status == FfiThreadStatus.RUNNING || it.status == FfiThreadStatus.AWAITING_INPUT)
@@ -213,12 +223,13 @@ class VerreSessionManager(private val appContext: Context) {
 
     private fun startOrUpdateMonitorService(activeRuns: Int) {
         val hostName = _state.value.activeHost?.displayName.orEmpty()
-        val isZh = resolveStrings(_state.value.appLanguage).isZh
-        if (monitorServiceRunning) {
-            VerreMonitorService.updateIfRunning(appContext, hostName, activeRuns, isZh)
-        } else {
+        val isZh = isZhLocale()
+        if (VerreMonitorService.isRunning()) {
             monitorServiceRunning = true
-            VerreMonitorService.start(appContext, hostName, activeRuns, isZh)
+            VerreMonitorService.updateIfRunning(appContext, hostName, activeRuns, isZh)
+        } else if (appVisible) {
+            // Android 12-15 forbids starting a foreground service from background or Application.onCreate().
+            monitorServiceRunning = VerreMonitorService.start(appContext, hostName, activeRuns, isZh)
         }
     }
 
@@ -236,7 +247,15 @@ class VerreSessionManager(private val appContext: Context) {
         val activeRuns = activeTaskCount(st.threads)
         when (st.powerMode) {
             BackgroundPowerMode.ALWAYS_CONNECTED -> {
-                startOrUpdateMonitorService(activeRuns)
+                // Only update if already started while in foreground; never invoke startForegroundService() from background.
+                if (VerreMonitorService.isRunning()) {
+                    VerreMonitorService.updateIfRunning(
+                        appContext,
+                        st.activeHost?.displayName.orEmpty(),
+                        activeRuns,
+                        isZhLocale(st.appLanguage),
+                    )
+                }
             }
             BackgroundPowerMode.FOREGROUND_ONLY -> {
                 stopMonitorService()
@@ -250,12 +269,7 @@ class VerreSessionManager(private val appContext: Context) {
                 }
             }
             BackgroundPowerMode.SMART_SAVER -> {
-                if (activeRuns > 0) {
-                    // Keep listening while agent tasks are actively running so notifications arrive reliably.
-                    if (st.notificationsEnabled) {
-                        startOrUpdateMonitorService(activeRuns)
-                    }
-                } else {
+                if (activeRuns == 0) {
                     backgroundSleepJob = scope.launch {
                         delay(SMART_SAVER_IDLE_GRACE_MS)
                         if (!appVisible &&
@@ -460,9 +474,9 @@ class VerreSessionManager(private val appContext: Context) {
             mobileClient.setVisible(appVisible)
             suspendedForPower = false
             client = mobileClient
-            if (_state.value.powerMode == BackgroundPowerMode.ALWAYS_CONNECTED) {
+            if (appVisible && _state.value.powerMode == BackgroundPowerMode.ALWAYS_CONNECTED) {
                 startOrUpdateMonitorService(activeTaskCount())
-            } else {
+            } else if (_state.value.powerMode != BackgroundPowerMode.ALWAYS_CONNECTED) {
                 stopMonitorService()
             }
         }.onFailure { err ->
@@ -508,18 +522,13 @@ class VerreSessionManager(private val appContext: Context) {
                 backgroundMonitorEnabled = mode == BackgroundPowerMode.ALWAYS_CONNECTED,
             )
         }
-        if (mode == BackgroundPowerMode.ALWAYS_CONNECTED && client != null) {
+        if (mode == BackgroundPowerMode.ALWAYS_CONNECTED && client != null && appVisible) {
             startOrUpdateMonitorService(activeTaskCount())
         } else if (appVisible) {
             stopMonitorService()
         } else {
             evaluateBackgroundPowerPolicy()
         }
-    }
-
-    fun setFontScaleMode(mode: FontScaleMode) {
-        hostStore.setFontScaleMode(mode)
-        _state.update { it.copy(fontScaleMode = mode) }
     }
 
     fun setNotificationsEnabled(enabled: Boolean) {
@@ -1002,37 +1011,39 @@ class VerreSessionManager(private val appContext: Context) {
     }
 
     private fun createNotificationChannels() {
-        val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val isZh = resolveStrings(_state.value.appLanguage).isZh
-        nm.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_APPROVALS,
-                if (isZh) "审批与提问确认" else "Approvals & Questions",
-                NotificationManager.IMPORTANCE_HIGH,
-            ).apply {
-                description = if (isZh) "Agent 需要你批准权限或回答问题时立即提醒" else "Urgent alerts when an agent needs your approval or answer"
-                enableVibration(true)
-            },
-        )
-        nm.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_ALERTS,
-                if (isZh) "对话完成与失败提醒" else "Completed & Failed Runs",
-                NotificationManager.IMPORTANCE_DEFAULT,
-            ).apply {
-                description = if (isZh) "远程会话完成或出错时通知" else "Notifications when a remote conversation finishes or fails"
-            },
-        )
-        nm.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_MONITOR,
-                if (isZh) "后台连接状态" else "Background Connection",
-                NotificationManager.IMPORTANCE_MIN,
-            ).apply {
-                setShowBadge(false)
-                setSound(null, null)
-            },
-        )
+        runCatching {
+            val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val isZh = isZhLocale()
+            nm.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_APPROVALS,
+                    if (isZh) "审批与提问确认" else "Approvals & Questions",
+                    NotificationManager.IMPORTANCE_HIGH,
+                ).apply {
+                    description = if (isZh) "Agent 需要你批准权限或回答问题时立即提醒" else "Urgent alerts when an agent needs your approval or answer"
+                    enableVibration(true)
+                },
+            )
+            nm.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ALERTS,
+                    if (isZh) "对话完成与失败提醒" else "Completed & Failed Runs",
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                ).apply {
+                    description = if (isZh) "远程会话完成或出错时通知" else "Notifications when a remote conversation finishes or fails"
+                },
+            )
+            nm.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_MONITOR,
+                    if (isZh) "后台连接状态" else "Background Connection",
+                    NotificationManager.IMPORTANCE_LOW,
+                ).apply {
+                    setShowBadge(false)
+                    setSound(null, null)
+                },
+            )
+        }
     }
 
     private fun postAlertNotification(alert: FfiLocalAlert) {
@@ -1052,7 +1063,7 @@ class VerreSessionManager(private val appContext: Context) {
             ) == PackageManager.PERMISSION_GRANTED
             if (!granted) return
         }
-        val isZh = resolveStrings(st.appLanguage).isZh
+        val isZh = isZhLocale(st.appLanguage)
         val (channelId, priority, subtitle) = when (alert.kind) {
             FfiAlertKind.NEEDS_INPUT -> Triple(
                 CHANNEL_APPROVALS,
@@ -1080,16 +1091,18 @@ class VerreSessionManager(private val appContext: Context) {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val notification = NotificationCompat.Builder(appContext, channelId)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(alert.title.ifBlank { alert.agentId })
-            .setContentText(subtitle)
-            .setPriority(priority)
-            .setAutoCancel(true)
-            .setContentIntent(pendingIntent)
-            .build()
-        val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify(alert.threadId.hashCode(), notification)
+        runCatching {
+            val notification = NotificationCompat.Builder(appContext, channelId)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(alert.title.ifBlank { alert.agentId })
+                .setContentText(subtitle)
+                .setPriority(priority)
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+                .build()
+            val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            nm.notify(alert.threadId.hashCode(), notification)
+        }
     }
 
     companion object {

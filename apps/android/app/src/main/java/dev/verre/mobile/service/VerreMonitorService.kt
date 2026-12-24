@@ -1,10 +1,12 @@
 package dev.verre.mobile.service
 
+import android.Manifest
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
@@ -15,31 +17,36 @@ import dev.verre.mobile.R
 import dev.verre.mobile.VerreApp
 import dev.verre.mobile.data.VerreSessionManager
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Lightweight foreground service that keeps the Rust WebSocket connected in background when
- * enabled (or while a remote agent task is actively running under Smart Saver), with a silent
- * low-priority notification and one-tap disconnect action.
+ * "Always on" mode is active, compliant with Android 14/15 foreground service restrictions and
+ * the 6-hour `dataSync` timeout requirement.
  */
 class VerreMonitorService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP_MONITOR) {
-            runCatching {
-                (application as? VerreApp)?.sessionManager?.pauseFromNotification()
+        // System restart with null intent or explicit user stop: never promote to FGS from background.
+        if (intent == null || intent.action == ACTION_STOP_MONITOR) {
+            if (intent?.action == ACTION_STOP_MONITOR) {
+                runCatching {
+                    (application as? VerreApp)?.sessionManager?.pauseFromNotification()
+                }
             }
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            isServiceRunning.set(false)
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            stopSelf(startId)
             return START_NOT_STICKY
         }
 
-        val hostName = intent?.getStringExtra(EXTRA_HOST_NAME).orEmpty()
-        val activeRuns = intent?.getIntExtra(EXTRA_ACTIVE_RUNS, 0) ?: 0
-        val isZh = intent?.getBooleanExtra(EXTRA_IS_ZH, isDefaultZh()) ?: isDefaultZh()
+        val hostName = intent.getStringExtra(EXTRA_HOST_NAME).orEmpty()
+        val activeRuns = intent.getIntExtra(EXTRA_ACTIVE_RUNS, 0)
+        val isZh = intent.getBooleanExtra(EXTRA_IS_ZH, isDefaultZh())
 
         val notification = buildNotification(this, hostName, activeRuns, isZh)
-        runCatching {
+        val started = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(
                     NOTIFICATION_ID,
@@ -49,12 +56,35 @@ class VerreMonitorService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
-        }.onFailure {
-            // Android 12+ may deny FGS start from background; degrade gracefully without crashing.
-            stopSelf()
+            true
+        }.getOrDefault(false)
+
+        if (!started) {
+            isServiceRunning.set(false)
+            runCatching { (application as? VerreApp)?.sessionManager?.onMonitorServiceStopped() }
+            stopSelf(startId)
             return START_NOT_STICKY
         }
+
+        isServiceRunning.set(true)
         return START_NOT_STICKY
+    }
+
+    /**
+     * Mandatory on Android 15 (targetSdk 35) for `dataSync` foreground services: stop cleanly
+     * when the 6-hour OS quota expires instead of crashing with RemoteServiceException.
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        isServiceRunning.set(false)
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        runCatching { (application as? VerreApp)?.sessionManager?.onMonitorServiceStopped() }
+        stopSelf(startId)
+    }
+
+    override fun onDestroy() {
+        isServiceRunning.set(false)
+        runCatching { (application as? VerreApp)?.sessionManager?.onMonitorServiceStopped() }
+        super.onDestroy()
     }
 
     companion object {
@@ -63,6 +93,10 @@ class VerreMonitorService : Service() {
         private const val EXTRA_HOST_NAME = "extra_host_name"
         private const val EXTRA_ACTIVE_RUNS = "extra_active_runs"
         private const val EXTRA_IS_ZH = "extra_is_zh"
+
+        private val isServiceRunning = AtomicBoolean(false)
+
+        fun isRunning(): Boolean = isServiceRunning.get()
 
         private fun isDefaultZh(): Boolean =
             Locale.getDefault().language.startsWith("zh", ignoreCase = true)
@@ -107,35 +141,46 @@ class VerreMonitorService : Service() {
             val stopLabel = if (isZh) "暂停后台连接" else "Pause background"
 
             NotificationCompat.Builder(context, VerreSessionManager.CHANNEL_MONITOR)
-                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setOngoing(true)
                 .setSilent(true)
-                .setPriority(NotificationCompat.PRIORITY_MIN)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
                 .setCategory(NotificationCompat.CATEGORY_SERVICE)
                 .setContentIntent(openPending)
                 .addAction(0, stopLabel, stopPending)
                 .build()
         }
 
-        fun start(context: Context, hostName: String = "", activeRuns: Int = 0, isZh: Boolean = isDefaultZh()) {
+        fun start(context: Context, hostName: String = "", activeRuns: Int = 0, isZh: Boolean = isDefaultZh()): Boolean {
             val intent = Intent(context, VerreMonitorService::class.java).apply {
                 putExtra(EXTRA_HOST_NAME, hostName)
                 putExtra(EXTRA_ACTIVE_RUNS, activeRuns)
                 putExtra(EXTRA_IS_ZH, isZh)
             }
-            runCatching { ContextCompat.startForegroundService(context, intent) }
+            return runCatching {
+                ContextCompat.startForegroundService(context, intent)
+                true
+            }.getOrDefault(false)
         }
 
         fun updateIfRunning(context: Context, hostName: String, activeRuns: Int, isZh: Boolean) {
+            if (!isServiceRunning.get()) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                return
+            }
             runCatching {
-                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
                 nm.notify(NOTIFICATION_ID, buildNotification(context, hostName, activeRuns, isZh))
             }
         }
 
         fun stop(context: Context) {
+            isServiceRunning.set(false)
             runCatching { context.stopService(Intent(context, VerreMonitorService::class.java)) }
         }
     }

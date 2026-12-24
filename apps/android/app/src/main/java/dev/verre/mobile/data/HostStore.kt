@@ -20,14 +20,6 @@ enum class AppLanguage {
     EN_US,
 }
 
-enum class FontScaleMode {
-    SYSTEM,
-    COMPACT,
-    STANDARD,
-    COMFORTABLE,
-    LARGE,
-}
-
 enum class BackgroundPowerMode {
     SMART_SAVER,
     ALWAYS_CONNECTED,
@@ -63,16 +55,29 @@ class HostStore(context: Context) {
     private val json = Json { ignoreUnknownKeys = true }
 
     private val prefs: SharedPreferences by lazy {
-        val masterKey = MasterKey.Builder(appContext)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        EncryptedSharedPreferences.create(
-            appContext,
-            PREFS_NAME,
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-        )
+        createEncryptedPrefs()
+    }
+
+    private fun createEncryptedPrefs(): SharedPreferences {
+        fun build(): SharedPreferences {
+            val masterKey = MasterKey.Builder(appContext)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build()
+            return EncryptedSharedPreferences.create(
+                appContext,
+                PREFS_NAME,
+                masterKey,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+            )
+        }
+        return runCatching { build() }.getOrElse {
+            // Recover cleanly if OEM Android 15 Keystore state becomes unreadable after an update.
+            runCatching { appContext.deleteSharedPreferences(PREFS_NAME) }
+            runCatching { build() }.getOrElse {
+                appContext.getSharedPreferences(PREFS_FALLBACK_NAME, Context.MODE_PRIVATE)
+            }
+        }
     }
 
     private val draftPrefs: SharedPreferences by lazy {
@@ -201,15 +206,6 @@ class HostStore(context: Context) {
     fun setBackgroundPowerMode(mode: BackgroundPowerMode) {
         draftPrefs.edit().putString(KEY_POWER_MODE, mode.name).apply()
         setBackgroundMonitorEnabled(mode == BackgroundPowerMode.ALWAYS_CONNECTED)
-    }
-
-    fun fontScaleMode(): FontScaleMode {
-        val raw = draftPrefs.getString(KEY_FONT_SCALE, null) ?: return FontScaleMode.SYSTEM
-        return runCatching { FontScaleMode.valueOf(raw) }.getOrDefault(FontScaleMode.SYSTEM)
-    }
-
-    fun setFontScaleMode(mode: FontScaleMode) {
-        draftPrefs.edit().putString(KEY_FONT_SCALE, mode.name).apply()
     }
 
     fun notificationsEnabled(): Boolean = draftPrefs.getBoolean(KEY_NOTIF_ENABLED, true)
@@ -341,6 +337,7 @@ class HostStore(context: Context) {
 
     private companion object {
         const val PREFS_NAME = "verre_secure_hosts"
+        const val PREFS_FALLBACK_NAME = "verre_hosts_fallback"
         const val KEY_HOSTS = "hosts_v1"
         const val KEY_ACTIVE_ORIGIN = "active_origin"
         const val KEY_BG_MONITOR = "bg_monitor_enabled"
@@ -348,7 +345,6 @@ class HostStore(context: Context) {
         const val KEY_DRAFTS = "drafts_v1"
         const val KEY_APPEARANCE = "appearance_mode_v1"
         const val KEY_LANGUAGE = "app_language_v1"
-        const val KEY_FONT_SCALE = "font_scale_mode_v1"
         const val KEY_POWER_MODE = "bg_power_mode_v1"
         const val KEY_NOTIF_ENABLED = "notifications_enabled_v1"
         const val KEY_NOTIFY_APPROVALS = "notify_approvals_v1"

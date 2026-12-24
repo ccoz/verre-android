@@ -52,6 +52,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -102,7 +103,6 @@ fun VerreSidebar(
     showArchived: Boolean,
     showCollapseButton: Boolean = true,
     isRefreshing: Boolean = false,
-    hapticsEnabled: Boolean = true,
     onCollapseSidebar: () -> Unit,
     onSearchOpenChange: (Boolean) -> Unit,
     onSearchQueryChange: (String) -> Unit,
@@ -295,9 +295,11 @@ fun VerreSidebar(
         }
 
         // Scrollable Projects + Quick Chats area with native pull-to-refresh
+        val pullRefreshState = rememberPullToRefreshState()
         PullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = onRefresh,
+            state = pullRefreshState,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),

@@ -39,7 +39,6 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(LocalVerreStrings provides strings) {
                 VerreTheme(
                     darkTheme = darkTheme,
-                    fontScaleMode = uiState.fontScaleMode,
                     hapticsEnabled = uiState.hapticsEnabled,
                 ) {
                     VerreWorkspaceApp(

@@ -160,7 +160,7 @@ fun VerreWorkspaceApp(
                 PackageManager.PERMISSION_GRANTED
             if (!granted) {
                 notifPromptedOnce = true
-                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                runCatching { notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
             }
         }
     }
@@ -525,7 +525,6 @@ fun VerreWorkspaceApp(
                 showArchived = showArchived,
                 showCollapseButton = isTablet,
                 isRefreshing = sidebarRefreshing,
-                hapticsEnabled = uiState.hapticsEnabled,
                 onCollapseSidebar = {
                     if (isTablet) tabletSidebarOpen = false
                 },
@@ -580,8 +579,11 @@ fun VerreWorkspaceApp(
                 onRefresh = {
                     scope.launch {
                         sidebarRefreshing = true
-                        sessionManager.refreshAll()
-                        sidebarRefreshing = false
+                        try {
+                            sessionManager.refreshAll()
+                        } finally {
+                            sidebarRefreshing = false
+                        }
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
@@ -1286,7 +1288,6 @@ fun VerreWorkspaceApp(
         SettingsDialog(
             appearanceMode = uiState.appearanceMode,
             appLanguage = uiState.appLanguage,
-            fontScaleMode = uiState.fontScaleMode,
             hapticsEnabled = uiState.hapticsEnabled,
             powerMode = uiState.powerMode,
             notificationsEnabled = uiState.notificationsEnabled,

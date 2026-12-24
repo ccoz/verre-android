@@ -58,7 +58,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.verre.mobile.data.AppLanguage
 import dev.verre.mobile.data.AppearanceMode
 import dev.verre.mobile.data.BackgroundPowerMode
-import dev.verre.mobile.data.FontScaleMode
 import dev.verre.mobile.data.SavedHost
 import dev.verre.mobile.data.VerreSessionManager
 import dev.verre.mobile.ffi.FfiAppInfo
@@ -76,20 +75,20 @@ import dev.verre.mobile.ui.theme.VerreRadius
 import dev.verre.mobile.ui.theme.VerreType
 import kotlinx.coroutines.launch
 
-private fun checkNotifAllowed(context: Context): Boolean {
+private fun checkNotifAllowed(context: Context): Boolean = runCatching {
     val runtimeOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
     } else {
         true
     }
-    return runtimeOk && NotificationManagerCompat.from(context).areNotificationsEnabled()
-}
+    runtimeOk && NotificationManagerCompat.from(context).areNotificationsEnabled()
+}.getOrDefault(false)
 
-private fun checkIgnoringBatteryOpt(context: Context): Boolean {
+private fun checkIgnoringBatteryOpt(context: Context): Boolean = runCatching {
     val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
-    return pm.isIgnoringBatteryOptimizations(context.packageName)
-}
+    pm.isIgnoringBatteryOptimizations(context.packageName)
+}.getOrDefault(false)
 
 private fun openAppNotificationSettings(context: Context) {
     val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
@@ -126,7 +125,6 @@ private fun openBatteryOptimizationSettings(context: Context) {
 fun SettingsDialog(
     appearanceMode: AppearanceMode,
     appLanguage: AppLanguage,
-    fontScaleMode: FontScaleMode,
     hapticsEnabled: Boolean,
     powerMode: BackgroundPowerMode,
     notificationsEnabled: Boolean,
@@ -212,22 +210,6 @@ fun SettingsDialog(
                 )
             }
 
-            // Mobile Text Size & System Font Scale
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(s.settingsFontSize, style = VerreType.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = c.foreground)
-                SegmentedOptionRow(
-                    options = listOf(
-                        FontScaleMode.SYSTEM to s.settingsFontSystem,
-                        FontScaleMode.COMPACT to s.settingsFontCompact,
-                        FontScaleMode.STANDARD to s.settingsFontStandard,
-                        FontScaleMode.COMFORTABLE to s.settingsFontComfortable,
-                        FontScaleMode.LARGE to s.settingsFontLarge,
-                    ),
-                    selected = fontScaleMode,
-                    onSelect = { sessionManager.setFontScaleMode(it) },
-                )
-            }
-
             // Haptics toggle
             SettingsSwitchRow(
                 label = s.settingsHapticsToggle,
@@ -252,7 +234,7 @@ fun SettingsDialog(
                         if (mode == BackgroundPowerMode.ALWAYS_CONNECTED && !notifAllowed &&
                             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
                         ) {
-                            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            runCatching { notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
                         }
                     },
                 )
@@ -320,7 +302,8 @@ fun SettingsDialog(
                         text = if (notifAllowed) s.settingsNotifSystemAction else s.settingsNotifGrantAction,
                         onClick = {
                             if (!notifAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                runCatching { notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                                    .onFailure { openAppNotificationSettings(context) }
                             } else {
                                 openAppNotificationSettings(context)
                             }
@@ -337,7 +320,7 @@ fun SettingsDialog(
                     onCheckedChange = { enabled ->
                         sessionManager.setNotificationsEnabled(enabled)
                         if (enabled && !notifAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            runCatching { notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
                         }
                     },
                 )

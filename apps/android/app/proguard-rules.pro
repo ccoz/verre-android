@@ -5,6 +5,10 @@
 -dontwarn java.awt.**
 -dontwarn javax.swing.**
 
+# Preserve Android foreground service & Material 3 PullToRefresh internals under R8
+-keep class dev.verre.mobile.service.** { *; }
+-keep class androidx.compose.material3.pulltorefresh.** { *; }
+
 # Compile-only annotations referenced by Tink (androidx.security:security-crypto)
 -dontwarn com.google.errorprone.annotations.**
 -dontwarn javax.annotation.**
