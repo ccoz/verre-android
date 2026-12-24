@@ -142,27 +142,10 @@ fun VerreProjectMonogram(
 @Composable
 fun VerreBrandMark(
     size: Dp = 18.dp,
-    tint: Color = VerrePalette.colors.ink,
+    tint: Color = VerrePalette.colors.foreground,
     modifier: Modifier = Modifier,
 ) {
-    Canvas(modifier = modifier.size(size)) {
-        val stroke = (this.size.minDimension * 0.105f).coerceAtLeast(1.3.dp.toPx())
-        val cx = this.size.width / 2f
-        val cy = this.size.height / 2f
-        val r = this.size.minDimension * 0.42f
-        drawCircle(
-            color = tint,
-            radius = r,
-            center = Offset(cx, cy),
-            style = Stroke(width = stroke),
-        )
-        drawCircle(
-            color = tint.copy(alpha = 0.45f),
-            radius = r * 0.46f,
-            center = Offset(cx, cy),
-            style = Stroke(width = stroke * 0.85f),
-        )
-    }
+    VerreLensMark(size = size, modifier = modifier)
 }
 
 /**
@@ -172,7 +155,7 @@ fun VerreBrandMark(
 @Composable
 fun VerreDrawerIcon(
     size: Dp = 18.dp,
-    tint: Color = VerrePalette.colors.ink,
+    tint: Color = VerrePalette.colors.foreground,
     modifier: Modifier = Modifier,
 ) {
     Canvas(modifier = modifier.size(size)) {
@@ -520,7 +503,7 @@ fun VerreAgentBadge(
         val accent = if (normalizedId == "trae") {
             if (c.isDark) Color(0xFFF87171) else Color(0xFFEF4444)
         } else {
-            tint ?: c.ink
+            tint ?: c.foreground
         }
         val glyph = if (normalizedId == "trae") "T" else "R"
         Box(
@@ -543,7 +526,7 @@ fun VerreAgentBadge(
     }
 
     val resolved = remember(agentId) { AgentMarkArt.resolve(agentId) }
-    val resolvedTint = tint ?: if (mono) LocalContentColor.current else c.ink
+    val resolvedTint = tint ?: if (mono) LocalContentColor.current else c.foreground
 
     if (resolved != null) {
         val (harness, art) = resolved
@@ -559,15 +542,15 @@ fun VerreAgentBadge(
         )
     } else {
         val letter = agentId.orEmpty().trim().firstOrNull()?.uppercaseChar()?.toString() ?: "A"
-        val fg = if (mono) resolvedTint else c.ink2
+        val fg = if (mono) resolvedTint else c.mutedForeground
         Box(
             modifier = modifier
                 .size(size)
                 .clip(RoundedCornerShape(size * 0.25f))
-                .background(if (mono) Color.Transparent else c.subtle)
+                .background(if (mono) Color.Transparent else c.muted)
                 .border(
                     width = 0.5.dp,
-                    color = if (mono) fg.copy(alpha = 0.35f) else c.line,
+                    color = if (mono) fg.copy(alpha = 0.35f) else c.border,
                     shape = RoundedCornerShape(size * 0.25f),
                 ),
             contentAlignment = Alignment.Center,

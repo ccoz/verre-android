@@ -1,0 +1,385 @@
+package dev.verre.mobile.ui.components
+
+import dev.verre.mobile.ffi.FfiConfigCategory
+import dev.verre.mobile.ffi.FfiConfigChoice
+import dev.verre.mobile.ffi.FfiConfigOption
+import dev.verre.mobile.ffi.FfiRateLimit
+import dev.verre.mobile.ffi.FfiSlashCommand
+import dev.verre.mobile.ffi.FfiThreadStatus
+import dev.verre.mobile.ffi.FfiThreadUsage
+import dev.verre.mobile.ui.theme.VerreStrings
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
+
+fun formatClockTime(tsMs: Long): String {
+    if (tsMs <= 0L) return ""
+    val fmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+    return fmt.format(Date(tsMs))
+}
+
+fun formatRelativeTime(tsMs: Long, nowMs: Long, isZh: Boolean): String {
+    val diffSecs = ((nowMs - tsMs) / 1000L).coerceAtLeast(0L)
+    return if (isZh) {
+        when {
+            diffSecs < 60L -> "刚刚"
+            diffSecs < 3600L -> "${diffSecs / 60L}分"
+            diffSecs < 86_400L -> "${diffSecs / 3600L}时"
+            diffSecs < 86_400L * 30L -> "${diffSecs / 86_400L}天"
+            else -> "${diffSecs / (86_400L * 30L)}月"
+        }
+    } else {
+        when {
+            diffSecs < 60L -> "now"
+            diffSecs < 3600L -> "${diffSecs / 60L}m"
+            diffSecs < 86_400L -> "${diffSecs / 3600L}h"
+            diffSecs < 86_400L * 30L -> "${diffSecs / 86_400L}d"
+            else -> "${diffSecs / (86_400L * 30L)}mo"
+        }
+    }
+}
+
+fun formatDurationMs(ms: ULong): String {
+    val v = ms.toLong()
+    return when {
+        v < 1000L -> "${v}ms"
+        v < 60_000L -> "${v / 1000L}s"
+        else -> {
+            val mins = v / 60_000L
+            val secs = (v % 60_000L) / 1000L
+            if (secs == 0L) "${mins}m" else "${mins}m ${secs}s"
+        }
+    }
+}
+
+fun formatTokens(n: ULong): String {
+    val v = n.toDouble()
+    return when {
+        n >= 1_000_000UL -> {
+            val m = v / 1_000_000.0
+            if (m >= 10.0) String.format(Locale.US, "%.0fM", m)
+            else String.format(Locale.US, "%.1fM", m)
+        }
+        n >= 1_000UL -> {
+            val k = v / 1_000.0
+            if (k >= 100.0) String.format(Locale.US, "%.0fk", k)
+            else String.format(Locale.US, "%.1fk", k)
+        }
+        else -> n.toString()
+    }
+}
+
+fun statusLabel(status: FfiThreadStatus, s: VerreStrings): String = when (status) {
+    FfiThreadStatus.IDLE -> s.statusIdle
+    FfiThreadStatus.RUNNING -> s.statusRunning
+    FfiThreadStatus.AWAITING_INPUT -> s.statusAwaitingInput
+    FfiThreadStatus.ERROR -> s.statusError
+}
+
+fun normalizePath(path: String): String =
+    path.replace('\\', '/').trimEnd('/').lowercase(Locale.ROOT)
+
+fun shortPath(path: String): String =
+    path.split('/', '\\').lastOrNull { it.isNotEmpty() } ?: path
+
+fun splitRelPath(path: String): Pair<String, String> {
+    val idx = maxOf(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+    return if (idx >= 0) {
+        path.substring(0, idx + 1) to path.substring(idx + 1)
+    } else {
+        "" to path
+    }
+}
+
+fun isQuickChat(cwd: String?, quickChatDirs: List<String>): Boolean {
+    val clean = cwd?.trim()?.takeIf { it.isNotEmpty() } ?: return true
+    val norm = normalizePath(clean)
+    return quickChatDirs.any { dir ->
+        val base = normalizePath(dir)
+        base.isNotEmpty() && (norm == base || norm.startsWith("$base/"))
+    }
+}
+
+fun tildePath(path: String, homeDir: String?): String {
+    val home = homeDir?.trimEnd('/', '\\')?.takeIf { it.isNotEmpty() } ?: return path
+    if (path == home) return "~"
+    if (path.startsWith(home)) {
+        val rest = path.substring(home.length)
+        if (rest.startsWith('/') || rest.startsWith('\\')) {
+            return "~$rest"
+        }
+    }
+    return path
+}
+
+fun stripMarkTags(text: String): String =
+    text.replace("<mark>", "").replace("</mark>", "")
+
+private val DANGER_TERMS = listOf(
+    "bypass", "yolo", "danger", "full-access", "full_access", "full access",
+    "unrestricted", "autonomous", "dontask", "dont-ask", "skip-permissions",
+    "skip_permissions", "trust-all", "allow-all", "turbo",
+)
+
+fun isDangerChoice(option: FfiConfigOption, choice: FfiConfigChoice): Boolean {
+    if (choice.danger) return true
+    val key = "${option.id} ${option.name}".lowercase(Locale.US)
+    val governs = option.category == FfiConfigCategory.MODE ||
+        listOf("mode", "perm", "approval", "sandbox", "autopilot", "trust", "safety", "policy")
+            .any { key.contains(it) }
+    if (!governs) return false
+    val v = choice.value.trim().lowercase(Locale.US)
+    val n = choice.name.trim().lowercase(Locale.US)
+    if (key.contains("approval") && v == "never") return true
+    if (key.contains("autopilot") && listOf(v, n).any { it in setOf("on", "true", "enabled", "always") }) {
+        return true
+    }
+    return DANGER_TERMS.any { term -> v.contains(term) || n.contains(term) }
+}
+
+fun readableChoiceLabel(choice: FfiConfigChoice): String {
+    val raw = choice.name
+    if (raw != choice.value || raw.isEmpty() || !raw[0].isLetter() ||
+        !raw.all { it.isLetterOrDigit() || it == '_' || it == '-' }
+    ) {
+        return raw
+    }
+    val sb = StringBuilder(raw.length + 4)
+    var prevLowerOrDigit = false
+    for (ch in raw) {
+        when {
+            ch == '_' || ch == '-' -> {
+                if (sb.isNotEmpty() && sb.last() != ' ') sb.append(' ')
+                prevLowerOrDigit = false
+            }
+            ch.isUpperCase() && prevLowerOrDigit -> {
+                sb.append(' ').append(ch.lowercaseChar())
+                prevLowerOrDigit = true
+            }
+            else -> {
+                sb.append(ch.lowercaseChar())
+                prevLowerOrDigit = ch.isLowerCase() || ch.isDigit()
+            }
+        }
+    }
+    val words = sb.toString()
+    return words.replaceFirstChar { it.uppercaseChar() }
+}
+
+data class PreparedChoice(
+    val choice: FfiConfigChoice,
+    val label: String,
+    val section: String,
+    val danger: Boolean,
+)
+
+fun prepareChoices(option: FfiConfigOption): List<PreparedChoice> {
+    val suffixed = option.choices.size > 1 &&
+        option.choices.all { it.group == null && it.name.contains(" · ") }
+    return option.choices.map { choice ->
+        val danger = isDangerChoice(option, choice)
+        when {
+            choice.group != null -> PreparedChoice(
+                choice = choice,
+                label = readableChoiceLabel(choice),
+                section = choice.group.orEmpty(),
+                danger = danger,
+            )
+            suffixed -> {
+                val idx = choice.name.lastIndexOf(" · ")
+                if (idx >= 0) {
+                    PreparedChoice(
+                        choice = choice,
+                        label = choice.name.substring(0, idx),
+                        section = choice.name.substring(idx + 3),
+                        danger = danger,
+                    )
+                } else {
+                    PreparedChoice(choice, readableChoiceLabel(choice), "", danger)
+                }
+            }
+            else -> PreparedChoice(choice, readableChoiceLabel(choice), "", danger)
+        }
+    }
+}
+
+/**
+ * Exact port of `composer.rs::partition_options`:
+ * `model -> thought_level -> primary mode -> approvalPolicy -> active danger`,
+ * remainder into overflow menu.
+ */
+fun partitionOptions(
+    options: List<FfiConfigOption>,
+    overrides: Map<String, String>?,
+): Pair<List<FfiConfigOption>, List<FfiConfigOption>> {
+    val selectable = options.filter { it.choices.isNotEmpty() }
+    val primary = mutableListOf<FfiConfigOption>()
+    val seen = HashSet<String>()
+    fun push(opt: FfiConfigOption?) {
+        if (opt != null && seen.add(opt.id)) primary.add(opt)
+    }
+
+    val modes = selectable.filter { it.category == FfiConfigCategory.MODE }
+    val primaryMode = modes.firstOrNull {
+        val id = it.id.lowercase(Locale.US)
+        id.contains("permission") || id.contains("sandbox")
+    } ?: modes.firstOrNull()
+    val approvalMode = modes.firstOrNull {
+        it.id == "approvalPolicy" && primaryMode?.id != it.id
+    }
+
+    push(selectable.firstOrNull { it.category == FfiConfigCategory.MODEL })
+    push(selectable.firstOrNull { it.category == FfiConfigCategory.THOUGHT_LEVEL })
+    push(primaryMode)
+    push(approvalMode)
+
+    for (opt in selectable) {
+        val currentVal = overrides?.get(opt.id) ?: opt.currentValue
+        if (opt.choices.any { it.value == currentVal && isDangerChoice(opt, it) }) {
+            push(opt)
+        }
+    }
+
+    val extra = selectable
+        .filterNot { it.id in seen }
+        .sortedBy { if (it.category == FfiConfigCategory.MODE) 0 else 1 }
+
+    return primary to extra
+}
+
+fun contextMeterStats(usage: FfiThreadUsage?): Triple<ULong, ULong, Int>? {
+    if (usage == null) return null
+    val used = usage.lastTurn?.contextUsed ?: usage.lastTurn?.input ?: return null
+    val window = usage.lastTurn?.contextWindow ?: usage.total?.contextWindow ?: return null
+    if (used == 0UL || window == 0UL) return null
+    val ratio = (used.toDouble() / window.toDouble()).coerceIn(0.0, 1.0)
+    val percent = (ratio * 100.0).roundToInt()
+    return Triple(used, window, percent)
+}
+
+fun headlineLimits(limits: List<FfiRateLimit>): List<FfiRateLimit> {
+    if (limits.size <= 2) return limits
+    val keep = limits.indices
+        .sortedByDescending { limits[it].usedPercent }
+        .take(2)
+        .sorted()
+    return keep.map { limits[it] }
+}
+
+private data class ShortParts(val window: String, val group: String?, val short: String)
+
+private fun parseWordOrNumber(s: String): Int? = when (s) {
+    "one" -> 1; "two" -> 2; "three" -> 3; "four" -> 4; "five" -> 5
+    "six" -> 6; "seven" -> 7; "eight" -> 8; "nine" -> 9; "ten" -> 10; "twelve" -> 12
+    else -> s.toIntOrNull()
+}
+
+private fun unitSuffix(u: String): Char? = when (u) {
+    "m", "min", "mins", "minute", "minutes" -> 'm'
+    "h", "hr", "hrs", "hour", "hours" -> 'h'
+    "d", "day", "days" -> 'd'
+    "w", "wk", "wks", "week", "weeks" -> 'w'
+    else -> null
+}
+
+private fun shortWindow(inner: String): String {
+    val lower = inner.trim().lowercase(Locale.US)
+    if (lower == "weekly") return "7d"
+    if (lower == "daily") return "1d"
+    val parts = lower.replace('_', ' ').replace('-', ' ').split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (parts.isNotEmpty()) {
+        val first = parts[0]
+        val rest = parts.drop(1)
+        val num = parseWordOrNumber(first)
+        if (num != null && rest.isNotEmpty()) {
+            unitSuffix(rest[0])?.let { s ->
+                return if (rest.size > 1) "$num$s ${rest.drop(1).joinToString(" ")}" else "$num$s"
+            }
+        }
+        val digits = first.takeWhile { it.isDigit() }
+        if (digits.isNotEmpty() && rest.isEmpty()) {
+            unitSuffix(first.substring(digits.length))?.let { s ->
+                return "$digits$s"
+            }
+        }
+    }
+    return inner.trim()
+}
+
+private fun shortParts(label: String): ShortParts {
+    val trimmed = label.trim()
+    val open = trimmed.lastIndexOf('(')
+    if (open > 0 && trimmed.endsWith(')')) {
+        val group = trimmed.substring(0, open).trim()
+        val inner = trimmed.substring(open + 1, trimmed.length - 1).trim()
+        val window = shortWindow(inner)
+        if (group.isNotEmpty()) {
+            val short = if (group.any { it.isWhitespace() }) {
+                "${group.split(Regex("\\s+")).first()} $window"
+            } else {
+                window
+            }
+            return ShortParts(window, group, short)
+        }
+    }
+    val w = shortWindow(trimmed)
+    return ShortParts(w, null, w)
+}
+
+fun shortLimitLabel(label: String, siblings: List<String>): String {
+    val parts = shortParts(label)
+    val group = parts.group ?: return parts.window
+    val clash = siblings.any { other -> other != label && shortParts(other).short == parts.short }
+    return if (clash) "$group ${parts.window}" else parts.short
+}
+
+fun slashCommandQuery(draft: String): String? {
+    val trimmed = draft.trimStart()
+    if (!trimmed.startsWith('/')) return null
+    val rest = trimmed.substring(1)
+    if (rest.any { it.isWhitespace() }) return null
+    return rest
+}
+
+fun unrecognizedSlashCommand(draft: String, commands: List<FfiSlashCommand>): String? {
+    val trimmed = draft.trimStart()
+    if (!trimmed.startsWith('/')) return null
+    val rest = trimmed.substring(1)
+    val name = rest.split(Regex("\\s+")).firstOrNull()?.takeIf { it.isNotEmpty() && !it.contains('/') }
+        ?: return null
+    val known = commands.any { cmd ->
+        if (cmd.native == true) cmd.name == name else cmd.name.equals(name, ignoreCase = true)
+    }
+    return if (!known) name else null
+}
+
+fun extractTrailingAt(draft: String): String? {
+    if (draft.isEmpty() || draft.last().isWhitespace()) return null
+    val token = draft.split(Regex("\\s+")).lastOrNull() ?: return null
+    return if (token.startsWith('@')) token.substring(1) else null
+}
+
+fun replaceTrailingAt(draft: String, replacement: String): String {
+    val pos = draft.lastIndexOf('@')
+    return if (pos >= 0) "${draft.substring(0, pos)}$replacement " else "$draft$replacement "
+}
+
+fun wrapWirePayload(text: String, maxCols: Int = 52): String {
+    val out = StringBuilder(text.length + text.length / maxCols.coerceAtLeast(1))
+    val lines = text.split('\n')
+    for (idx in lines.indices) {
+        if (idx > 0) out.append('\n')
+        var col = 0
+        for (ch in lines[idx]) {
+            out.append(ch)
+            col++
+            val breakAfter = ch == ',' || ch == ';' || ch == '{' || ch == '['
+            if (col >= maxCols || (col >= (maxCols - 14).coerceAtLeast(1) && breakAfter)) {
+                out.append('\n')
+                col = 0
+            }
+        }
+    }
+    return out.toString()
+}

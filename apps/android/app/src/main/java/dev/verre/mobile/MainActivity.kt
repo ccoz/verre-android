@@ -12,7 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.verre.mobile.data.AppearanceMode
-import dev.verre.mobile.ui.navigation.VerreNavApp
+import dev.verre.mobile.ui.VerreWorkspaceApp
 import dev.verre.mobile.ui.theme.LocalVerreStrings
 import dev.verre.mobile.ui.theme.VerreTheme
 import dev.verre.mobile.ui.theme.resolveStrings
@@ -38,7 +38,7 @@ class MainActivity : ComponentActivity() {
             val strings = remember(uiState.appLanguage) { resolveStrings(uiState.appLanguage) }
             CompositionLocalProvider(LocalVerreStrings provides strings) {
                 VerreTheme(darkTheme = darkTheme) {
-                    VerreNavApp(
+                    VerreWorkspaceApp(
                         sessionManager = sessionManager,
                         pendingThreadId = deepLinkThreadId.value,
                         onConsumePendingThread = { deepLinkThreadId.value = null },

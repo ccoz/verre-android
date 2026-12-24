@@ -1,0 +1,565 @@
+package dev.verre.mobile.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import dev.verre.mobile.ui.theme.VerrePalette
+import dev.verre.mobile.ui.theme.VerreRadius
+import dev.verre.mobile.ui.theme.VerreType
+
+/**
+ * Exact 1:1 port of `verre-remote/apps/desktop/src/ui/mod.rs::draw_verre_mark`.
+ * Minimalist concentric glass-lens emblem in the sidebar header.
+ */
+@Composable
+fun VerreLensMark(
+    size: Dp = 16.dp,
+    modifier: Modifier = Modifier,
+) {
+    val c = VerrePalette.colors
+    Canvas(modifier = modifier.size(size)) {
+        val outer = minOf(this.size.width, this.size.height)
+        val inset = 1.dp.toPx().coerceAtMost(outer * 0.1f)
+        val outerDiam = outer - inset * 2f
+        drawRoundRect(
+            color = c.mutedForeground.copy(alpha = 0.24f),
+            topLeft = Offset(inset, inset),
+            size = Size(outerDiam, outerDiam),
+            cornerRadius = CornerRadius(outerDiam / 2f, outerDiam / 2f),
+        )
+        val inner = outer * 0.56f
+        val offset = (outer - inner) * 0.5f
+        drawRoundRect(
+            color = c.foreground.copy(alpha = 0.85f),
+            topLeft = Offset(offset, offset),
+            size = Size(inner, inner),
+            cornerRadius = CornerRadius(inner / 2f, inner / 2f),
+        )
+    }
+}
+
+/**
+ * Exact 1:1 port of `verre-remote/apps/desktop/src/ui/mod.rs::draw_brain_icon`.
+ */
+@Composable
+fun VerreBrainIcon(
+    size: Dp = 15.dp,
+    tint: Color = VerrePalette.colors.mutedForeground,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val sx = this.size.width / 24f
+        val sy = this.size.height / 24f
+        val sw = (1.65f * sx).coerceAtLeast(1.2f)
+        val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
+        drawLine(
+            color = tint,
+            start = Offset(12f * sx, 5f * sy),
+            end = Offset(12f * sx, 19f * sy),
+            strokeWidth = sw,
+            cap = StrokeCap.Round,
+        )
+
+        val left = Path().apply {
+            moveTo(12f * sx, 5.5f * sy)
+            cubicTo(12f * sx, 3f * sy, 7.5f * sx, 3f * sy, 7.2f * sx, 6f * sy)
+            cubicTo(4.2f * sx, 6.2f * sy, 3.2f * sx, 9.8f * sy, 5.2f * sx, 12f * sy)
+            cubicTo(3f * sx, 14f * sy, 4.4f * sx, 17.8f * sy, 7.4f * sx, 17.8f * sy)
+            cubicTo(7.8f * sx, 20.6f * sy, 12f * sx, 20.8f * sy, 12f * sx, 18.4f * sy)
+        }
+        drawPath(left, color = tint, style = stroke)
+
+        val right = Path().apply {
+            moveTo(12f * sx, 5.5f * sy)
+            cubicTo(12f * sx, 3f * sy, 16.5f * sx, 3f * sy, 16.8f * sx, 6f * sy)
+            cubicTo(19.8f * sx, 6.2f * sy, 20.8f * sx, 9.8f * sy, 18.8f * sx, 12f * sy)
+            cubicTo(21f * sx, 14f * sy, 19.6f * sx, 17.8f * sy, 16.6f * sx, 17.8f * sy)
+            cubicTo(16.2f * sx, 20.6f * sy, 12f * sx, 20.8f * sy, 12f * sx, 18.4f * sy)
+        }
+        drawPath(right, color = tint, style = stroke)
+
+        val creases = Path().apply {
+            moveTo(7.8f * sx, 9.2f * sy)
+            quadraticTo(9.5f * sx, 9.5f * sy, 9.8f * sx, 11.2f * sy)
+            moveTo(16.2f * sx, 9.2f * sy)
+            quadraticTo(14.5f * sx, 9.5f * sy, 14.2f * sx, 11.2f * sy)
+            moveTo(7.6f * sx, 14.6f * sy)
+            quadraticTo(9.4f * sx, 14.4f * sy, 9.8f * sx, 13f * sy)
+            moveTo(16.4f * sx, 14.6f * sy)
+            quadraticTo(14.6f * sx, 14.4f * sy, 14.2f * sx, 13f * sy)
+        }
+        drawPath(creases, color = tint, style = stroke)
+    }
+}
+
+/**
+ * Exact 1:1 port of `verre-remote/apps/desktop/src/ui/composer.rs::draw_shield_off_icon`.
+ */
+@Composable
+fun VerreShieldOffIcon(
+    size: Dp = 15.dp,
+    tint: Color = VerrePalette.colors.warningFg,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val sx = this.size.width / 24f
+        val sy = this.size.height / 24f
+        val sw = (1.8f * sx).coerceAtLeast(1.25f)
+        val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
+        val upper = Path().apply {
+            moveTo(8.8f * sx, 4.7f * sy)
+            lineTo(12f * sx, 3f * sy)
+            lineTo(19.5f * sx, 6.2f * sy)
+            lineTo(19.5f * sx, 11.8f * sy)
+            cubicTo(19.5f * sx, 13.8f * sy, 18.7f * sx, 15.6f * sy, 17.5f * sx, 17f * sy)
+        }
+        drawPath(upper, color = tint, style = stroke)
+
+        val lower = Path().apply {
+            moveTo(4.5f * sx, 7.6f * sy)
+            lineTo(4.5f * sx, 11.8f * sy)
+            cubicTo(4.5f * sx, 16.5f * sy, 8.2f * sx, 19.6f * sy, 12f * sx, 21f * sy)
+            cubicTo(13.5f * sx, 20.4f * sy, 15f * sx, 19.5f * sy, 16.2f * sx, 18.3f * sy)
+        }
+        drawPath(lower, color = tint, style = stroke)
+
+        drawLine(
+            color = tint,
+            start = Offset(2.5f * sx, 2.5f * sy),
+            end = Offset(21.5f * sx, 21.5f * sy),
+            strokeWidth = sw,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+@Composable
+fun VerreSpinner(
+    size: Dp = 14.dp,
+    color: Color = VerrePalette.colors.mutedForeground,
+    modifier: Modifier = Modifier,
+) {
+    CircularProgressIndicator(
+        modifier = modifier.size(size),
+        color = color,
+        strokeWidth = (size.value * 0.13f).coerceAtLeast(1.6f).dp,
+    )
+}
+
+@Composable
+fun VerreDivider(modifier: Modifier = Modifier) {
+    HorizontalDivider(
+        modifier = modifier,
+        thickness = 1.dp,
+        color = VerrePalette.colors.border,
+    )
+}
+
+enum class VerreButtonVariant { Primary, Outline, Ghost, Danger }
+
+@Composable
+fun VerreButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    variant: VerreButtonVariant = VerreButtonVariant.Outline,
+    icon: ImageVector? = null,
+    small: Boolean = false,
+    enabled: Boolean = true,
+    loading: Boolean = false,
+) {
+    val c = VerrePalette.colors
+    val effectiveEnabled = enabled && !loading
+    val bg = when (variant) {
+        VerreButtonVariant.Primary -> if (effectiveEnabled) c.accent else c.accent.copy(alpha = 0.45f)
+        VerreButtonVariant.Danger -> if (effectiveEnabled) c.danger else c.danger.copy(alpha = 0.45f)
+        VerreButtonVariant.Outline -> c.surface
+        VerreButtonVariant.Ghost -> Color.Transparent
+    }
+    val fg = when (variant) {
+        VerreButtonVariant.Primary, VerreButtonVariant.Danger -> Color.White
+        VerreButtonVariant.Outline -> if (effectiveEnabled) c.foreground else c.mutedForeground
+        VerreButtonVariant.Ghost -> if (effectiveEnabled) c.foreground else c.mutedForeground
+    }
+    val borderColor = when (variant) {
+        VerreButtonVariant.Outline -> c.border
+        else -> Color.Transparent
+    }
+    val shape = RoundedCornerShape(if (small) VerreRadius.sm else VerreRadius.md)
+    val pad = if (small) PaddingValues(horizontal = 10.dp, vertical = 5.dp) else PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+
+    Row(
+        modifier = modifier
+            .defaultMinSize(minHeight = if (small) 30.dp else 36.dp)
+            .clip(shape)
+            .background(bg)
+            .then(if (borderColor != Color.Transparent) Modifier.border(1.dp, borderColor, shape) else Modifier)
+            .clickable(enabled = effectiveEnabled, role = Role.Button, onClick = onClick)
+            .padding(pad),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        if (loading) {
+            VerreSpinner(size = 13.dp, color = fg)
+            Spacer(Modifier.width(6.dp))
+        } else if (icon != null) {
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(if (small) 14.dp else 16.dp))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(
+            text = text,
+            style = if (small) VerreType.smMedium else VerreType.bodyMedium,
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+fun VerreIconButton(
+    icon: ImageVector,
+    contentDescription: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 32.dp,
+    iconSize: Dp = 17.dp,
+    tint: Color = VerrePalette.colors.mutedForeground,
+    active: Boolean = false,
+    enabled: Boolean = true,
+) {
+    val c = VerrePalette.colors
+    val shape = RoundedCornerShape(VerreRadius.sm)
+    val bg = if (active) c.muted else Color.Transparent
+    val resolvedTint = when {
+        !enabled -> c.mutedForeground.copy(alpha = 0.4f)
+        active -> c.foreground
+        else -> tint
+    }
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(shape)
+            .background(bg)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = resolvedTint,
+            modifier = Modifier.size(iconSize),
+        )
+    }
+}
+
+enum class VerreBadgeTone { Neutral, Primary, Warning, Danger, Success }
+
+@Composable
+fun VerreBadge(
+    text: String,
+    modifier: Modifier = Modifier,
+    tone: VerreBadgeTone = VerreBadgeTone.Neutral,
+    mono: Boolean = false,
+) {
+    val c = VerrePalette.colors
+    val (bg, fg) = when (tone) {
+        VerreBadgeTone.Neutral -> c.muted to c.mutedForeground
+        VerreBadgeTone.Primary -> c.accent.copy(alpha = 0.14f) to c.accent
+        VerreBadgeTone.Warning -> c.warningBg to c.warningFg
+        VerreBadgeTone.Danger -> c.dangerBg to c.danger
+        VerreBadgeTone.Success -> c.diffAddBg to c.diffAddFg
+    }
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(VerreRadius.sm))
+            .background(bg)
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = if (mono) VerreType.monoSm.copy(fontWeight = FontWeight.Medium) else VerreType.xs,
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+enum class VerreAlertTone { Info, Warning, Danger }
+
+@Composable
+fun VerreAlert(
+    text: String,
+    modifier: Modifier = Modifier,
+    tone: VerreAlertTone = VerreAlertTone.Info,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val c = VerrePalette.colors
+    val (bg, border, fg) = when (tone) {
+        VerreAlertTone.Info -> Triple(c.infoBg, c.infoBorder, c.foreground)
+        VerreAlertTone.Warning -> Triple(c.warningBg, c.warningBorder, c.warningFg)
+        VerreAlertTone.Danger -> Triple(c.dangerBg, c.dangerBorder, c.danger)
+    }
+    val shape = RoundedCornerShape(VerreRadius.md)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(bg)
+            .border(1.dp, border, shape)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = text,
+            style = VerreType.sm,
+            color = fg,
+            modifier = Modifier.weight(1f),
+        )
+        if (trailing != null) {
+            trailing()
+        }
+    }
+}
+
+@Composable
+fun VerreTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    leadingIcon: ImageVector? = null,
+    clearable: Boolean = false,
+    mono: Boolean = false,
+    enabled: Boolean = true,
+    singleLine: Boolean = true,
+    imeAction: ImeAction = ImeAction.Done,
+    onSubmit: (() -> Unit)? = null,
+) {
+    val c = VerrePalette.colors
+    val shape = RoundedCornerShape(VerreRadius.md)
+    val style = (if (mono) VerreType.mono else VerreType.sm).copy(
+        color = if (enabled) c.foreground else c.mutedForeground,
+    )
+    Row(
+        modifier = modifier
+            .defaultMinSize(minHeight = 34.dp)
+            .clip(shape)
+            .background(if (enabled) c.surface else c.muted)
+            .border(1.dp, c.border, shape)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (leadingIcon != null) {
+            Icon(
+                imageVector = leadingIcon,
+                contentDescription = null,
+                tint = c.mutedForeground,
+                modifier = Modifier.size(14.dp),
+            )
+        }
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (value.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = style.copy(color = c.mutedForeground),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                enabled = enabled,
+                singleLine = singleLine,
+                textStyle = style,
+                cursorBrush = SolidColor(c.accent),
+                keyboardOptions = KeyboardOptions(imeAction = imeAction),
+                keyboardActions = KeyboardActions(
+                    onDone = { onSubmit?.invoke() },
+                    onSearch = { onSubmit?.invoke() },
+                    onGo = { onSubmit?.invoke() },
+                    onSend = { onSubmit?.invoke() },
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (clearable && value.isNotEmpty() && enabled) {
+            Box(
+                modifier = Modifier
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .clickable { onValueChange("") },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = null,
+                    tint = c.mutedForeground,
+                    modifier = Modifier.size(13.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun VerreEmptyState(
+    icon: ImageVector,
+    title: String,
+    description: String,
+    modifier: Modifier = Modifier,
+    action: (@Composable () -> Unit)? = null,
+) {
+    val c = VerrePalette.colors
+    Column(
+        modifier = modifier
+            .widthIn(max = 420.dp)
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(c.muted)
+                .border(1.dp, c.border, RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = c.mutedForeground,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Text(
+            text = title,
+            style = VerreType.title,
+            color = c.foreground,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = description,
+            style = VerreType.sm,
+            color = c.mutedForeground,
+            textAlign = TextAlign.Center,
+        )
+        if (action != null) {
+            Spacer(Modifier.height(4.dp))
+            action()
+        }
+    }
+}
+
+@Composable
+fun VerreDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    maxWidth: Dp = 520.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val c = VerrePalette.colors
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier
+                .padding(horizontal = 16.dp, vertical = 24.dp)
+                .widthIn(max = maxWidth)
+                .fillMaxWidth(),
+            shape = RoundedCornerShape(VerreRadius.lg),
+            color = c.surface,
+            border = BorderStroke(1.dp, c.border),
+            shadowElevation = 12.dp,
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = title,
+                        style = VerreType.title,
+                        color = c.foreground,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    VerreIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = null,
+                        onClick = onDismiss,
+                        size = 28.dp,
+                        iconSize = 16.dp,
+                    )
+                }
+                content()
+            }
+        }
+    }
+}
