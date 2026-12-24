@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -47,8 +48,10 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +61,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,7 +83,7 @@ import dev.verre.mobile.ui.theme.tabular
 /**
  * Exact 1:1 Jetpack Compose port of `verre-remote/apps/desktop/src/ui/sidebar.rs`.
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun VerreSidebar(
     hosts: List<SavedHost>,
@@ -96,6 +101,8 @@ fun VerreSidebar(
     searchHits: List<FfiSearchHit>?,
     showArchived: Boolean,
     showCollapseButton: Boolean = true,
+    isRefreshing: Boolean = false,
+    hapticsEnabled: Boolean = true,
     onCollapseSidebar: () -> Unit,
     onSearchOpenChange: (Boolean) -> Unit,
     onSearchQueryChange: (String) -> Unit,
@@ -177,16 +184,16 @@ fun VerreSidebar(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        // 46dp integrated top bar matching Verre desktop + Manage hosts button
+        // Integrated top bar matching Verre desktop + Manage hosts button (adapts to system font scale)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(46.dp)
-                .padding(start = 14.dp, end = 10.dp),
+                .heightIn(min = 52.dp)
+                .padding(start = 14.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            VerreLensMark(size = 16.dp)
+            VerreLensMark(size = 18.dp)
             Text(
                 text = "Verre",
                 style = VerreType.title,
@@ -203,12 +210,12 @@ fun VerreSidebar(
             if (showCollapseButton) {
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(36.dp)
                         .clip(RoundedCornerShape(VerreRadius.sm))
                         .clickable(onClick = onCollapseSidebar),
                     contentAlignment = Alignment.Center,
                 ) {
-                    VerreDrawerIcon(size = 16.dp, tint = c.mutedForeground)
+                    VerreDrawerIcon(size = 18.dp, tint = c.mutedForeground)
                 }
             }
         }
@@ -217,7 +224,7 @@ fun VerreSidebar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 10.dp, end = 10.dp, bottom = 6.dp),
+                .padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -250,16 +257,17 @@ fun VerreSidebar(
                         onSearchOpenChange(false)
                         onSearchClear()
                     },
-                    size = 30.dp,
-                    iconSize = 15.dp,
+                    size = 38.dp,
+                    iconSize = 18.dp,
                 )
             } else {
                 Row(
                     modifier = Modifier
                         .weight(1f)
+                        .heightIn(min = 40.dp)
                         .clip(RoundedCornerShape(VerreRadius.md))
                         .clickable { onSearchOpenChange(true) }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -267,7 +275,7 @@ fun VerreSidebar(
                         imageVector = Icons.Outlined.Search,
                         contentDescription = null,
                         tint = c.mutedForeground,
-                        modifier = Modifier.size(14.dp),
+                        modifier = Modifier.size(17.dp),
                     )
                     Text(
                         text = s.sidebarSearch,
@@ -280,19 +288,25 @@ fun VerreSidebar(
                     contentDescription = s.sidebarNewChat,
                     onClick = { onNewThread(null) },
                     enabled = connected,
-                    size = 30.dp,
-                    iconSize = 16.dp,
+                    size = 38.dp,
+                    iconSize = 19.dp,
                 )
             }
         }
 
-        // Scrollable Projects + Quick Chats area
-        LazyColumn(
+        // Scrollable Projects + Quick Chats area with native pull-to-refresh
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
+                .fillMaxWidth(),
+        ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
                 .padding(horizontal = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(1.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             if (searchHits != null) {
                 item(key = "search-header") {
@@ -536,11 +550,12 @@ fun VerreSidebar(
                     }
                 }
 
-                item(key = "bottom-pad") { Spacer(Modifier.height(8.dp)) }
+                item(key = "bottom-pad") { Spacer(Modifier.height(12.dp)) }
             }
         }
+        }
 
-        // Bottom footer bar (42dp, matches Verre desktop: Settings, Rate limits popover, Host status pill, Refresh/Reconnect)
+        // Bottom footer bar (adapts to system font scale)
         SidebarFooter(
             hosts = hosts,
             activeHost = activeHost,
@@ -569,32 +584,37 @@ private fun SidebarProjectRow(
 ) {
     val c = VerrePalette.colors
     val s = VerreL10n.strings
+    val haptics = LocalHapticFeedback.current
     var menuOpen by remember { mutableStateOf(false) }
 
     Box {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 42.dp)
                 .clip(RoundedCornerShape(VerreRadius.sm))
                 .combinedClickable(
                     onClick = onToggleCollapsed,
-                    onLongClick = { menuOpen = true },
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        menuOpen = true
+                    },
                 )
-                .padding(start = 6.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+                .padding(start = 6.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             Icon(
                 imageVector = if (collapsed) Icons.Rounded.ChevronRight else Icons.Rounded.KeyboardArrowDown,
                 contentDescription = null,
                 tint = c.mutedForeground,
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(16.dp),
             )
             Icon(
                 imageVector = if (collapsed) Icons.Outlined.Folder else Icons.Outlined.FolderOpen,
                 contentDescription = null,
                 tint = c.mutedForeground,
-                modifier = Modifier.size(15.dp),
+                modifier = Modifier.size(17.dp),
             )
             Text(
                 text = project.name,
@@ -609,7 +629,7 @@ private fun SidebarProjectRow(
                     imageVector = Icons.Outlined.PushPin,
                     contentDescription = null,
                     tint = c.mutedForeground,
-                    modifier = Modifier.size(12.dp),
+                    modifier = Modifier.size(13.dp),
                 )
             }
             Text(
@@ -622,8 +642,8 @@ private fun SidebarProjectRow(
                 contentDescription = s.sidebarNewChat,
                 onClick = onNewThread,
                 enabled = connected,
-                size = 24.dp,
-                iconSize = 15.dp,
+                size = 34.dp,
+                iconSize = 18.dp,
             )
         }
 
@@ -682,6 +702,7 @@ private fun SidebarThreadRow(
 ) {
     val c = VerrePalette.colors
     val s = VerreL10n.strings
+    val haptics = LocalHapticFeedback.current
     var menuOpen by remember { mutableStateOf(false) }
 
     val agentCanDelete = remember(agents, thread.agentId) {
@@ -692,35 +713,39 @@ private fun SidebarThreadRow(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 44.dp)
                 .clip(RoundedCornerShape(VerreRadius.sm))
                 .background(if (selected) c.sidebarRowActive else Color.Transparent)
                 .combinedClickable(
                     onClick = onSelect,
-                    onLongClick = { menuOpen = true },
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        menuOpen = true
+                    },
                 )
-                .padding(horizontal = 8.dp, vertical = 7.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+                .padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.Center,
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {
                 when (thread.status) {
-                    FfiThreadStatus.RUNNING -> VerreSpinner(size = 14.dp, color = c.accent)
+                    FfiThreadStatus.RUNNING -> VerreSpinner(size = 16.dp, color = c.accent)
                     FfiThreadStatus.AWAITING_INPUT -> Icon(
                         imageVector = Icons.Outlined.WarningAmber,
                         contentDescription = null,
                         tint = c.warning,
-                        modifier = Modifier.size(15.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                     FfiThreadStatus.ERROR -> Icon(
                         imageVector = Icons.Outlined.ErrorOutline,
                         contentDescription = null,
                         tint = c.danger,
-                        modifier = Modifier.size(15.dp),
+                        modifier = Modifier.size(18.dp),
                     )
-                    FfiThreadStatus.IDLE -> VerreAgentBadge(agentId = thread.agentId, size = 15.dp)
+                    FfiThreadStatus.IDLE -> VerreAgentBadge(agentId = thread.agentId, size = 18.dp)
                 }
 
                 val title = thread.title.trim().ifEmpty { s.sidebarUntitled }
@@ -834,8 +859,8 @@ private fun SidebarFooter(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp)
-            .padding(horizontal = 10.dp),
+            .heightIn(min = 50.dp)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -843,8 +868,8 @@ private fun SidebarFooter(
             icon = Icons.Outlined.Settings,
             contentDescription = s.sidebarTooltipSettings,
             onClick = onOpenSettings,
-            size = 30.dp,
-            iconSize = 16.dp,
+            size = 38.dp,
+            iconSize = 19.dp,
         )
 
         Box {
@@ -852,8 +877,8 @@ private fun SidebarFooter(
                 icon = Icons.Outlined.Schedule,
                 contentDescription = s.sidebarUsageTooltip,
                 onClick = { usageOpen = true },
-                size = 30.dp,
-                iconSize = 16.dp,
+                size = 38.dp,
+                iconSize = 19.dp,
             )
             DropdownMenu(
                 expanded = usageOpen,
@@ -981,8 +1006,8 @@ private fun SidebarFooter(
                 icon = Icons.Outlined.Refresh,
                 contentDescription = if (needsReconnect) s.sidebarTooltipReconnect else s.sidebarTooltipRefresh,
                 onClick = if (needsReconnect) onReconnect else onRefresh,
-                size = 28.dp,
-                iconSize = 16.dp,
+                size = 38.dp,
+                iconSize = 19.dp,
             )
         }
     }

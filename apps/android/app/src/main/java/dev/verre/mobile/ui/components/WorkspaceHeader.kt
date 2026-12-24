@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -108,10 +108,10 @@ fun WorkspaceHeader(
             .fillMaxWidth()
             .background(c.background)
             .statusBarsPadding()
-            .height(48.dp)
-            .padding(horizontal = 12.dp),
+            .heightIn(min = 52.dp)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (!sidebarOpen) {
             if (showBackToHome) {
@@ -119,26 +119,26 @@ fun WorkspaceHeader(
                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = s.sidebarExpandTooltip,
                     onClick = onExpandSidebar,
-                    size = 32.dp,
-                    iconSize = 18.dp,
+                    size = 40.dp,
+                    iconSize = 20.dp,
                 )
             } else {
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(38.dp)
                         .clip(RoundedCornerShape(VerreRadius.sm))
                         .clickable(onClick = onExpandSidebar),
                     contentAlignment = Alignment.Center,
                 ) {
-                    VerreDrawerIcon(size = 16.dp, tint = c.mutedForeground)
+                    VerreDrawerIcon(size = 18.dp, tint = c.mutedForeground)
                 }
                 VerreIconButton(
                     icon = Icons.Outlined.Edit,
                     contentDescription = s.sidebarNewChat,
                     onClick = onNewChat,
                     enabled = connected,
-                    size = 30.dp,
-                    iconSize = 16.dp,
+                    size = 38.dp,
+                    iconSize = 19.dp,
                 )
             }
         }
@@ -182,8 +182,8 @@ fun WorkspaceHeader(
                         small = true,
                     )
                 } else {
-                    // Exact Verre breadcrumb: [AgentBadge 16dp] [Project / 快速对话] › [Thread title]
-                    VerreAgentBadge(agentId = activeThread.agentId, size = 16.dp)
+                    // Exact Verre breadcrumb: [AgentBadge 18dp] [Project / 快速对话] › [Thread title]
+                    VerreAgentBadge(agentId = activeThread.agentId, size = 18.dp)
 
                     val contextLabel = if (isQuickChat(activeThread.cwd, quickChatDirs)) {
                         s.sidebarQuickChats
@@ -233,16 +233,16 @@ fun WorkspaceHeader(
                             contentDescription = s.drawerTabGit,
                             active = drawerOpen && activeDrawerTab == InspectorTab.Git,
                             onClick = { onToggleDrawerTab(InspectorTab.Git) },
-                            size = 30.dp,
-                            iconSize = 16.dp,
+                            size = 38.dp,
+                            iconSize = 19.dp,
                         )
                         VerreIconButton(
                             icon = Icons.Outlined.Code,
                             contentDescription = s.drawerTabFile,
                             active = drawerOpen && activeDrawerTab == InspectorTab.File,
                             onClick = { onToggleDrawerTab(InspectorTab.File) },
-                            size = 30.dp,
-                            iconSize = 16.dp,
+                            size = 38.dp,
+                            iconSize = 19.dp,
                         )
                     }
 
@@ -252,8 +252,8 @@ fun WorkspaceHeader(
                             contentDescription = s.sideTitle,
                             active = drawerOpen && activeDrawerTab == InspectorTab.Side,
                             onClick = { onToggleDrawerTab(InspectorTab.Side) },
-                            size = 30.dp,
-                            iconSize = 16.dp,
+                            size = 38.dp,
+                            iconSize = 19.dp,
                         )
                     }
 
@@ -262,8 +262,8 @@ fun WorkspaceHeader(
                             icon = Icons.Outlined.MoreHoriz,
                             contentDescription = s.headerMoreTooltip,
                             onClick = { moreOpen = true },
-                            size = 30.dp,
-                            iconSize = 17.dp,
+                            size = 38.dp,
+                            iconSize = 20.dp,
                         )
                         DropdownMenu(
                             expanded = moreOpen,

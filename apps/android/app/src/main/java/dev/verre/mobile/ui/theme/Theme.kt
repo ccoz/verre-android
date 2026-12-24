@@ -12,16 +12,22 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import dev.verre.mobile.data.FontScaleMode
 
 private fun rgb(hex: Long, alpha: Float = 1f): Color =
     Color(hex or 0xFF000000L).copy(alpha = alpha)
@@ -219,26 +225,41 @@ object VerreType {
     )
 
     val heading = token(22.sp, FontWeight.SemiBold, 28.sp, (-0.3).sp)
-    val h1 = token(19.sp, FontWeight.SemiBold, 26.sp, (-0.2).sp)
-    val h2 = token(17.sp, FontWeight.SemiBold, 24.sp, (-0.15).sp)
-    val h3 = token(15.5.sp, FontWeight.SemiBold, 22.sp)
-    val title = token(15.sp, FontWeight.SemiBold, 20.sp)
-    val body = token(14.sp, FontWeight.Normal, 21.sp)
-    val bodyMedium = token(14.sp, FontWeight.Medium, 20.sp)
-    val prose = token(14.5.sp, FontWeight.Normal, 23.sp)
-    val sm = token(12.5.sp, FontWeight.Normal, 17.sp)
-    val smMedium = token(12.5.sp, FontWeight.Medium, 17.sp)
-    val xs = token(11.sp, FontWeight.Medium, 15.sp)
-    val mono = token(12.5.sp, FontWeight.Normal, 18.sp, family = FontFamily.Monospace)
-    val monoSm = token(11.5.sp, FontWeight.Normal, 16.sp, family = FontFamily.Monospace)
+    val h1 = token(19.5.sp, FontWeight.SemiBold, 27.sp, (-0.2).sp)
+    val h2 = token(17.5.sp, FontWeight.SemiBold, 25.sp, (-0.15).sp)
+    val h3 = token(16.sp, FontWeight.SemiBold, 23.sp)
+    val title = token(16.sp, FontWeight.SemiBold, 22.sp)
+    val body = token(15.sp, FontWeight.Normal, 22.sp)
+    val bodyMedium = token(15.sp, FontWeight.Medium, 21.sp)
+    val prose = token(15.5.sp, FontWeight.Normal, 24.sp)
+    val sm = token(13.5.sp, FontWeight.Normal, 19.sp)
+    val smMedium = token(13.5.sp, FontWeight.Medium, 19.sp)
+    val xs = token(12.sp, FontWeight.Medium, 16.sp)
+    val mono = token(13.sp, FontWeight.Normal, 19.sp, family = FontFamily.Monospace)
+    val monoSm = token(12.sp, FontWeight.Normal, 17.sp, family = FontFamily.Monospace)
+}
+
+private object NoOpHapticFeedback : HapticFeedback {
+    override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
 }
 
 @Composable
 fun VerreTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    fontScaleMode: FontScaleMode = FontScaleMode.SYSTEM,
+    hapticsEnabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val palette = if (darkTheme) DarkVerreColors else LightVerreColors
+    val baseDensity = LocalDensity.current
+    val resolvedFontScale = when (fontScaleMode) {
+        FontScaleMode.SYSTEM -> baseDensity.fontScale.coerceIn(0.85f, 1.45f)
+        FontScaleMode.COMPACT -> 0.90f
+        FontScaleMode.STANDARD -> 1.00f
+        FontScaleMode.COMFORTABLE -> 1.12f
+        FontScaleMode.LARGE -> 1.24f
+    }
+    val adaptedDensity = Density(density = baseDensity.density, fontScale = resolvedFontScale)
 
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -301,7 +322,14 @@ fun VerreTheme(
         labelSmall = VerreType.xs,
     )
 
-    CompositionLocalProvider(LocalVerreColors provides palette) {
+    val currentHaptics = LocalHapticFeedback.current
+    val resolvedHaptics = if (hapticsEnabled) currentHaptics else NoOpHapticFeedback
+
+    CompositionLocalProvider(
+        LocalVerreColors provides palette,
+        LocalDensity provides adaptedDensity,
+        LocalHapticFeedback provides resolvedHaptics,
+    ) {
         MaterialTheme(
             colorScheme = m3Colors,
             typography = m3Typography,

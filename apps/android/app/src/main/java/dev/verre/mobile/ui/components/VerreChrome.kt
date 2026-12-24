@@ -241,11 +241,11 @@ fun VerreButton(
         else -> Color.Transparent
     }
     val shape = RoundedCornerShape(if (small) VerreRadius.sm else VerreRadius.md)
-    val pad = if (small) PaddingValues(horizontal = 10.dp, vertical = 5.dp) else PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+    val pad = if (small) PaddingValues(horizontal = 11.dp, vertical = 7.dp) else PaddingValues(horizontal = 15.dp, vertical = 10.dp)
 
     Row(
         modifier = modifier
-            .defaultMinSize(minHeight = if (small) 30.dp else 36.dp)
+            .defaultMinSize(minHeight = if (small) 36.dp else 42.dp)
             .clip(shape)
             .background(bg)
             .then(if (borderColor != Color.Transparent) Modifier.border(1.dp, borderColor, shape) else Modifier)
@@ -255,10 +255,10 @@ fun VerreButton(
         horizontalArrangement = Arrangement.Center,
     ) {
         if (loading) {
-            VerreSpinner(size = 13.dp, color = fg)
+            VerreSpinner(size = 14.dp, color = fg)
             Spacer(Modifier.width(6.dp))
         } else if (icon != null) {
-            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(if (small) 14.dp else 16.dp))
+            Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(if (small) 16.dp else 18.dp))
             Spacer(Modifier.width(6.dp))
         }
         Text(
@@ -277,8 +277,8 @@ fun VerreIconButton(
     contentDescription: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 32.dp,
-    iconSize: Dp = 17.dp,
+    size: Dp = 38.dp,
+    iconSize: Dp = 19.dp,
     tint: Color = VerrePalette.colors.mutedForeground,
     active: Boolean = false,
     enabled: Boolean = true,
@@ -293,7 +293,7 @@ fun VerreIconButton(
     }
     Box(
         modifier = modifier
-            .size(size)
+            .defaultMinSize(minWidth = size, minHeight = size)
             .clip(shape)
             .background(bg)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
@@ -401,20 +401,20 @@ fun VerreTextField(
     )
     Row(
         modifier = modifier
-            .defaultMinSize(minHeight = 34.dp)
+            .defaultMinSize(minHeight = 40.dp)
             .clip(shape)
             .background(if (enabled) c.surface else c.muted)
             .border(1.dp, c.border, shape)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (leadingIcon != null) {
             Icon(
                 imageVector = leadingIcon,
                 contentDescription = null,
                 tint = c.mutedForeground,
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(16.dp),
             )
         }
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {

@@ -76,6 +76,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -406,7 +407,15 @@ fun TimelineView(
     val questionFreeText = remember(timeline.thread.id) { mutableStateMapOf<String, Map<String, String>>() }
 
     val listState = rememberLazyListState()
+    val keyboardController = LocalSoftwareKeyboardController.current
     var initializedThreadId by remember { mutableStateOf<String?>(null) }
+
+    // Dismiss soft keyboard naturally when user drags the conversation timeline
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress) {
+            keyboardController?.hide()
+        }
+    }
 
     // Scroll to bottom when opening a new thread
     LaunchedEffect(timeline.thread.id, blocks.size) {
@@ -1405,8 +1414,8 @@ private fun SingleTimelineItem(
                                     clipboard.setText(AnnotatedString(fallback))
                                     onToast(s.timelineCopiedResponse)
                                 },
-                                size = 26.dp,
-                                iconSize = 14.dp,
+                                size = 34.dp,
+                                iconSize = 16.dp,
                             )
                         }
                     }
@@ -1467,8 +1476,8 @@ private fun SingleTimelineItem(
                                     clipboard.setText(AnnotatedString(k.text))
                                     onToast(s.timelineCopiedMessage)
                                 },
-                                size = 26.dp,
-                                iconSize = 14.dp,
+                                size = 34.dp,
+                                iconSize = 16.dp,
                             )
                         }
                         if (canRewind) {
@@ -1476,8 +1485,8 @@ private fun SingleTimelineItem(
                                 icon = Icons.Outlined.History,
                                 contentDescription = s.historyRewindFiles,
                                 onClick = { onRequestRewindFiles(item.id) },
-                                size = 26.dp,
-                                iconSize = 14.dp,
+                                size = 34.dp,
+                                iconSize = 16.dp,
                             )
                         }
                         if (editAction != null) {
@@ -1497,8 +1506,8 @@ private fun SingleTimelineItem(
                                         lastUserMessageId,
                                     )
                                 },
-                                size = 26.dp,
-                                iconSize = 14.dp,
+                                size = 34.dp,
+                                iconSize = 16.dp,
                             )
                         }
                     }
@@ -1596,8 +1605,8 @@ private fun SingleTimelineItem(
                                 clipboard.setText(AnnotatedString(answerText))
                                 onToast(s.timelineCopiedResponse)
                             },
-                            size = 26.dp,
-                            iconSize = 14.dp,
+                            size = 34.dp,
+                            iconSize = 16.dp,
                         )
                     }
                     if (forkInfo != null) {
@@ -1605,8 +1614,8 @@ private fun SingleTimelineItem(
                             icon = Icons.AutoMirrored.Rounded.CallSplit,
                             contentDescription = forkInfo.second,
                             onClick = { onForkThread(forkInfo.first) },
-                            size = 26.dp,
-                            iconSize = 14.dp,
+                            size = 34.dp,
+                            iconSize = 16.dp,
                         )
                     }
                     val meta = listOfNotNull(duration, tokens).joinToString(" · ")

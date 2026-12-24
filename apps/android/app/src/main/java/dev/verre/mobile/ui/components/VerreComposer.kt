@@ -73,7 +73,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -159,6 +161,7 @@ fun VerreComposer(
 ) {
     val c = VerrePalette.colors
     val s = VerreL10n.strings
+    val haptics = LocalHapticFeedback.current
     val isRunning = status == FfiThreadStatus.RUNNING
     val canSteer = agent?.midTurnInput == true
     val canAttachImage = agent?.imageInput == true
@@ -539,8 +542,8 @@ fun VerreComposer(
                                 contentDescription = s.composerAddTooltip,
                                 onClick = onPickImages,
                                 enabled = canAttachImage,
-                                size = 28.dp,
-                                iconSize = 17.dp,
+                                size = 36.dp,
+                                iconSize = 20.dp,
                             )
 
                             if (newThread != null) {
@@ -584,27 +587,33 @@ fun VerreComposer(
                             VerreIconButton(
                                 icon = if (voiceRecording) Icons.Outlined.Stop else Icons.Outlined.Mic,
                                 contentDescription = s.composerVoiceHold,
-                                onClick = onToggleVoice,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onToggleVoice()
+                                },
                                 tint = if (voiceRecording) c.danger else c.mutedForeground,
                                 active = voiceRecording,
-                                size = 30.dp,
-                                iconSize = 16.dp,
+                                size = 38.dp,
+                                iconSize = 19.dp,
                             )
                         }
 
-                        // Right-side circular stop & send buttons (34dp, exact Verre desktop)
+                        // Right-side circular stop & send buttons (38dp thumb-friendly touch target)
                         if (isRunning) {
                             Box(
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(38.dp)
                                     .clip(CircleShape)
                                     .background(c.danger)
-                                    .clickable(onClick = onInterrupt),
+                                    .clickable {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onInterrupt()
+                                    },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(10.dp)
+                                        .size(11.dp)
                                         .clip(RoundedCornerShape(2.dp))
                                         .background(Color.White),
                                 )
@@ -617,14 +626,17 @@ fun VerreComposer(
                             val fg = if (ready) Color.White else c.sendIdleFg
                             Box(
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(38.dp)
                                     .clip(CircleShape)
                                     .background(bg)
-                                    .clickable(enabled = ready, onClick = onSend),
+                                    .clickable(enabled = ready) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSend()
+                                    },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 if (sending) {
-                                    VerreSpinner(size = 14.dp, color = fg)
+                                    VerreSpinner(size = 15.dp, color = fg)
                                 } else {
                                     Icon(
                                         imageVector = Icons.Rounded.ArrowUpward,
@@ -634,7 +646,7 @@ fun VerreComposer(
                                             else -> s.composerSend
                                         },
                                         tint = fg,
-                                        modifier = Modifier.size(17.dp),
+                                        modifier = Modifier.size(19.dp),
                                     )
                                 }
                             }
@@ -772,10 +784,10 @@ private fun OptionPickerTrigger(
     Box {
         Row(
             modifier = Modifier
-                .height(28.dp)
+                .heightIn(min = 34.dp)
                 .clip(RoundedCornerShape(VerreRadius.md))
                 .clickable { open = true }
-                .padding(horizontal = 8.dp),
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
@@ -929,10 +941,10 @@ private fun AgentPickerTrigger(
     Box {
         Row(
             modifier = Modifier
-                .height(28.dp)
+                .heightIn(min = 34.dp)
                 .clip(RoundedCornerShape(VerreRadius.md))
                 .clickable { open = true }
-                .padding(horizontal = 8.dp),
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -1025,10 +1037,10 @@ private fun ProjectPickerTrigger(
     Box(modifier = modifier) {
         Row(
             modifier = Modifier
-                .height(28.dp)
+                .heightIn(min = 34.dp)
                 .clip(RoundedCornerShape(VerreRadius.md))
                 .clickable { open = true }
-                .padding(horizontal = 8.dp),
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {

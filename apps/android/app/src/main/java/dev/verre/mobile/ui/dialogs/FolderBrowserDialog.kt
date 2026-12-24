@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -190,10 +191,10 @@ fun FolderBrowserDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(34.dp)
+                                .heightIn(min = 42.dp)
                                 .clip(RoundedCornerShape(VerreRadius.sm))
                                 .clickable(enabled = entry.isDir && !adding) { navigate(entry.path) }
-                                .padding(horizontal = 8.dp),
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {

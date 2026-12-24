@@ -323,13 +323,13 @@ private fun GitDrawerTab(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(34.dp)
+                                    .heightIn(min = 42.dp)
                                     .clip(RoundedCornerShape(VerreRadius.sm))
                                     .background(if (selected) c.muted else Color.Transparent)
                                     .clickable {
                                         if (selected) onCollapseDiffFile() else onSelectDiffFile(f.path)
                                     }
-                                    .padding(horizontal = 8.dp),
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {

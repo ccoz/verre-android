@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.util.Base64
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -145,6 +146,24 @@ fun VerreWorkspaceApp(
     var searchQuery by remember { mutableStateOf("") }
     var searchHits by remember { mutableStateOf<List<FfiSearchHit>?>(null) }
     var showArchived by remember { mutableStateOf(false) }
+    var sidebarRefreshing by remember { mutableStateOf(false) }
+    var notifPromptedOnce by remember { mutableStateOf(false) }
+
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { /* Permission state is queried dynamically when posting alerts */ }
+
+    fun maybeRequestNotifPermission() {
+        if (notifPromptedOnce || !uiState.notificationsEnabled) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notifPromptedOnce = true
+                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
 
     // New thread form state
     var newAgentId by remember { mutableStateOf("") }
@@ -505,6 +524,8 @@ fun VerreWorkspaceApp(
                 searchHits = searchHits,
                 showArchived = showArchived,
                 showCollapseButton = isTablet,
+                isRefreshing = sidebarRefreshing,
+                hapticsEnabled = uiState.hapticsEnabled,
                 onCollapseSidebar = {
                     if (isTablet) tabletSidebarOpen = false
                 },
@@ -557,7 +578,11 @@ fun VerreWorkspaceApp(
                     uiState.activeHost?.let { sessionManager.connectToHost(it) }
                 },
                 onRefresh = {
-                    scope.launch { sessionManager.refreshAll() }
+                    scope.launch {
+                        sidebarRefreshing = true
+                        sessionManager.refreshAll()
+                        sidebarRefreshing = false
+                    }
                 },
                 modifier = Modifier.fillMaxSize(),
             )
@@ -887,6 +912,7 @@ fun VerreWorkspaceApp(
                                 loadNewThreadOptions(newAgentId, newCwd, newSelectedOptions, prepare = true)
                             },
                             onSend = {
+                                maybeRequestNotifPermission()
                                 val textToSend = draft
                                 val filesToSend = fileMentions
                                 val imagesToSend = images
@@ -1125,6 +1151,7 @@ fun VerreWorkspaceApp(
                                                 }
                                                 return@VerreComposer
                                             }
+                                            maybeRequestNotifPermission()
                                             val textToSend = draft
                                             val filesToSend = fileMentions
                                             val imagesToSend = images
@@ -1259,7 +1286,13 @@ fun VerreWorkspaceApp(
         SettingsDialog(
             appearanceMode = uiState.appearanceMode,
             appLanguage = uiState.appLanguage,
-            bgMonitorEnabled = uiState.backgroundMonitorEnabled,
+            fontScaleMode = uiState.fontScaleMode,
+            hapticsEnabled = uiState.hapticsEnabled,
+            powerMode = uiState.powerMode,
+            notificationsEnabled = uiState.notificationsEnabled,
+            notifyApprovals = uiState.notifyApprovals,
+            notifyCompleted = uiState.notifyCompleted,
+            notifyFailed = uiState.notifyFailed,
             activeHost = uiState.activeHost,
             appInfo = uiState.appInfo,
             projects = uiState.projects,

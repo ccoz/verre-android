@@ -20,6 +20,20 @@ enum class AppLanguage {
     EN_US,
 }
 
+enum class FontScaleMode {
+    SYSTEM,
+    COMPACT,
+    STANDARD,
+    COMFORTABLE,
+    LARGE,
+}
+
+enum class BackgroundPowerMode {
+    SMART_SAVER,
+    ALWAYS_CONNECTED,
+    FOREGROUND_ONLY,
+}
+
 @Serializable
 data class SavedHost(
     val origin: String,
@@ -172,6 +186,62 @@ class HostStore(context: Context) {
         prefs.edit().putBoolean(KEY_BG_MONITOR, enabled).apply()
     }
 
+    fun backgroundPowerMode(): BackgroundPowerMode {
+        val raw = draftPrefs.getString(KEY_POWER_MODE, null)
+        if (raw != null) {
+            return runCatching { BackgroundPowerMode.valueOf(raw) }.getOrDefault(BackgroundPowerMode.SMART_SAVER)
+        }
+        return if (backgroundMonitorEnabled()) {
+            BackgroundPowerMode.ALWAYS_CONNECTED
+        } else {
+            BackgroundPowerMode.SMART_SAVER
+        }
+    }
+
+    fun setBackgroundPowerMode(mode: BackgroundPowerMode) {
+        draftPrefs.edit().putString(KEY_POWER_MODE, mode.name).apply()
+        setBackgroundMonitorEnabled(mode == BackgroundPowerMode.ALWAYS_CONNECTED)
+    }
+
+    fun fontScaleMode(): FontScaleMode {
+        val raw = draftPrefs.getString(KEY_FONT_SCALE, null) ?: return FontScaleMode.SYSTEM
+        return runCatching { FontScaleMode.valueOf(raw) }.getOrDefault(FontScaleMode.SYSTEM)
+    }
+
+    fun setFontScaleMode(mode: FontScaleMode) {
+        draftPrefs.edit().putString(KEY_FONT_SCALE, mode.name).apply()
+    }
+
+    fun notificationsEnabled(): Boolean = draftPrefs.getBoolean(KEY_NOTIF_ENABLED, true)
+
+    fun setNotificationsEnabled(enabled: Boolean) {
+        draftPrefs.edit().putBoolean(KEY_NOTIF_ENABLED, enabled).apply()
+    }
+
+    fun notifyApprovals(): Boolean = draftPrefs.getBoolean(KEY_NOTIFY_APPROVALS, true)
+
+    fun setNotifyApprovals(enabled: Boolean) {
+        draftPrefs.edit().putBoolean(KEY_NOTIFY_APPROVALS, enabled).apply()
+    }
+
+    fun notifyCompleted(): Boolean = draftPrefs.getBoolean(KEY_NOTIFY_COMPLETED, true)
+
+    fun setNotifyCompleted(enabled: Boolean) {
+        draftPrefs.edit().putBoolean(KEY_NOTIFY_COMPLETED, enabled).apply()
+    }
+
+    fun notifyFailed(): Boolean = draftPrefs.getBoolean(KEY_NOTIFY_FAILED, true)
+
+    fun setNotifyFailed(enabled: Boolean) {
+        draftPrefs.edit().putBoolean(KEY_NOTIFY_FAILED, enabled).apply()
+    }
+
+    fun hapticsEnabled(): Boolean = draftPrefs.getBoolean(KEY_HAPTICS, true)
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        draftPrefs.edit().putBoolean(KEY_HAPTICS, enabled).apply()
+    }
+
     fun appearanceMode(): AppearanceMode {
         val raw = draftPrefs.getString(KEY_APPEARANCE, null) ?: return AppearanceMode.SYSTEM
         return runCatching { AppearanceMode.valueOf(raw) }.getOrDefault(AppearanceMode.SYSTEM)
@@ -278,6 +348,13 @@ class HostStore(context: Context) {
         const val KEY_DRAFTS = "drafts_v1"
         const val KEY_APPEARANCE = "appearance_mode_v1"
         const val KEY_LANGUAGE = "app_language_v1"
+        const val KEY_FONT_SCALE = "font_scale_mode_v1"
+        const val KEY_POWER_MODE = "bg_power_mode_v1"
+        const val KEY_NOTIF_ENABLED = "notifications_enabled_v1"
+        const val KEY_NOTIFY_APPROVALS = "notify_approvals_v1"
+        const val KEY_NOTIFY_COMPLETED = "notify_completed_v1"
+        const val KEY_NOTIFY_FAILED = "notify_failed_v1"
+        const val KEY_HAPTICS = "haptics_enabled_v1"
         const val MAX_DRAFTS = 50
     }
 }
