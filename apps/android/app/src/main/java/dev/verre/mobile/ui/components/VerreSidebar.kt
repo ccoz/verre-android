@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -48,11 +47,8 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -84,7 +80,7 @@ import dev.verre.mobile.ui.theme.tabular
 /**
  * Exact 1:1 Jetpack Compose port of `verre-remote/apps/desktop/src/ui/sidebar.rs`.
  */
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun VerreSidebar(
     hosts: List<SavedHost>,
@@ -102,7 +98,6 @@ fun VerreSidebar(
     searchHits: List<FfiSearchHit>?,
     showArchived: Boolean,
     showCollapseButton: Boolean = true,
-    isRefreshing: Boolean = false,
     onCollapseSidebar: () -> Unit,
     onSearchOpenChange: (Boolean) -> Unit,
     onSearchQueryChange: (String) -> Unit,
@@ -294,19 +289,11 @@ fun VerreSidebar(
             }
         }
 
-        // Scrollable Projects + Quick Chats area with native pull-to-refresh
-        val pullRefreshState = rememberPullToRefreshState()
-        PullToRefreshBox(
-            isRefreshing = isRefreshing,
-            onRefresh = onRefresh,
-            state = pullRefreshState,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-        ) {
+        // Scrollable Projects + Quick Chats area
         LazyColumn(
             modifier = Modifier
-                .fillMaxSize()
+                .weight(1f)
+                .fillMaxWidth()
                 .padding(horizontal = 8.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -554,7 +541,6 @@ fun VerreSidebar(
 
                 item(key = "bottom-pad") { Spacer(Modifier.height(12.dp)) }
             }
-        }
         }
 
         // Bottom footer bar (adapts to system font scale)

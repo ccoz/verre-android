@@ -37,10 +37,7 @@ class MainActivity : ComponentActivity() {
             }
             val strings = remember(uiState.appLanguage) { resolveStrings(uiState.appLanguage) }
             CompositionLocalProvider(LocalVerreStrings provides strings) {
-                VerreTheme(
-                    darkTheme = darkTheme,
-                    hapticsEnabled = uiState.hapticsEnabled,
-                ) {
+                VerreTheme(darkTheme = darkTheme) {
                     VerreWorkspaceApp(
                         sessionManager = sessionManager,
                         pendingThreadId = deepLinkThreadId.value,

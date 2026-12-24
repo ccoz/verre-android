@@ -1,15 +1,5 @@
 package dev.verre.mobile.ui.dialogs
 
-import android.Manifest
-import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
-import android.os.PowerManager
-import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,17 +16,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BatterySaver
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.LinkOff
-import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,24 +33,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.verre.mobile.data.AppLanguage
 import dev.verre.mobile.data.AppearanceMode
-import dev.verre.mobile.data.BackgroundPowerMode
 import dev.verre.mobile.data.SavedHost
 import dev.verre.mobile.data.VerreSessionManager
 import dev.verre.mobile.ffi.FfiAppInfo
 import dev.verre.mobile.ffi.FfiProject
-import dev.verre.mobile.ui.components.VerreBadge
-import dev.verre.mobile.ui.components.VerreBadgeTone
 import dev.verre.mobile.ui.components.VerreButton
 import dev.verre.mobile.ui.components.VerreButtonVariant
 import dev.verre.mobile.ui.components.VerreDialog
@@ -75,62 +53,14 @@ import dev.verre.mobile.ui.theme.VerreRadius
 import dev.verre.mobile.ui.theme.VerreType
 import kotlinx.coroutines.launch
 
-private fun checkNotifAllowed(context: Context): Boolean = runCatching {
-    val runtimeOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-            PackageManager.PERMISSION_GRANTED
-    } else {
-        true
-    }
-    runtimeOk && NotificationManagerCompat.from(context).areNotificationsEnabled()
-}.getOrDefault(false)
-
-private fun checkIgnoringBatteryOpt(context: Context): Boolean = runCatching {
-    val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
-    pm.isIgnoringBatteryOptimizations(context.packageName)
-}.getOrDefault(false)
-
-private fun openAppNotificationSettings(context: Context) {
-    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    runCatching { context.startActivity(intent) }.onFailure {
-        val fallback = Intent(
-            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            Uri.fromParts("package", context.packageName, null),
-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { context.startActivity(fallback) }
-    }
-}
-
-private fun openBatteryOptimizationSettings(context: Context) {
-    val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    runCatching { context.startActivity(intent) }.onFailure {
-        val fallback = Intent(
-            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            Uri.fromParts("package", context.packageName, null),
-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { context.startActivity(fallback) }
-    }
-}
-
 /**
- * Mobile-adapted 1:1 port of `verre-remote/apps/desktop/src/ui/settings_dialog.rs`,
- * extended with system font scaling, haptics, Android battery-saver policy, and
- * Android 13+ notification permissions & channel controls.
+ * Exact 1:1 Jetpack Compose port of `verre-remote/apps/desktop/src/ui/settings_dialog.rs`.
  */
 @Composable
 fun SettingsDialog(
     appearanceMode: AppearanceMode,
     appLanguage: AppLanguage,
-    hapticsEnabled: Boolean,
-    powerMode: BackgroundPowerMode,
-    notificationsEnabled: Boolean,
-    notifyApprovals: Boolean,
-    notifyCompleted: Boolean,
-    notifyFailed: Boolean,
+    bgMonitorEnabled: Boolean,
     activeHost: SavedHost?,
     appInfo: FfiAppInfo?,
     projects: List<FfiProject>,
@@ -141,34 +71,8 @@ fun SettingsDialog(
 ) {
     val c = VerrePalette.colors
     val s = VerreL10n.strings
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-
     var customProjectPath by remember { mutableStateOf("") }
-    var notifAllowed by remember { mutableStateOf(checkNotifAllowed(context)) }
-    var batteryUnrestricted by remember { mutableStateOf(checkIgnoringBatteryOpt(context)) }
-
-    // Re-check Android permission & battery status when returning from system settings
-    DisposableEffect(lifecycleOwner) {
-        val obs = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                notifAllowed = checkNotifAllowed(context)
-                batteryUnrestricted = checkIgnoringBatteryOpt(context)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(obs)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
-    }
-
-    val notifPermLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        notifAllowed = granted && NotificationManagerCompat.from(context).areNotificationsEnabled()
-        if (!notifAllowed) {
-            openAppNotificationSettings(context)
-        }
-    }
 
     VerreDialog(
         title = s.settingsTitle,
@@ -178,7 +82,7 @@ fun SettingsDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 580.dp)
+                .heightIn(max = 540.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -210,135 +114,32 @@ fun SettingsDialog(
                 )
             }
 
-            // Haptics toggle
-            SettingsSwitchRow(
-                label = s.settingsHapticsToggle,
-                checked = hapticsEnabled,
-                onCheckedChange = { sessionManager.setHapticsEnabled(it) },
-            )
-
             VerreDivider()
 
-            // Android Background & Battery Saver Policy
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(s.settingsPowerSection, style = VerreType.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = c.foreground)
-                SegmentedOptionRow(
-                    options = listOf(
-                        BackgroundPowerMode.SMART_SAVER to s.settingsPowerSmart,
-                        BackgroundPowerMode.ALWAYS_CONNECTED to s.settingsPowerAlways,
-                        BackgroundPowerMode.FOREGROUND_ONLY to s.settingsPowerForeground,
-                    ),
-                    selected = powerMode,
-                    onSelect = { mode ->
-                        sessionManager.setBackgroundPowerMode(mode)
-                        if (mode == BackgroundPowerMode.ALWAYS_CONNECTED && !notifAllowed &&
-                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                        ) {
-                            runCatching { notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
-                        }
-                    },
-                )
-                val powerDesc = when (powerMode) {
-                    BackgroundPowerMode.SMART_SAVER -> s.settingsPowerSmartDesc
-                    BackgroundPowerMode.ALWAYS_CONNECTED -> s.settingsPowerAlwaysDesc
-                    BackgroundPowerMode.FOREGROUND_ONLY -> s.settingsPowerForegroundDesc
-                }
-                Text(powerDesc, style = VerreType.sm, color = c.mutedForeground)
-
-                // System battery optimization status card
-                val shape = RoundedCornerShape(VerreRadius.md)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shape)
-                        .background(c.muted)
-                        .border(1.dp, c.border, shape)
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(s.settingsBatteryOptLabel, style = VerreType.smMedium, color = c.foreground)
-                        VerreBadge(
-                            text = if (batteryUnrestricted) s.settingsBatteryOptUnrestricted else s.settingsBatteryOptRestricted,
-                            tone = if (batteryUnrestricted) VerreBadgeTone.Success else VerreBadgeTone.Warning,
-                        )
-                    }
-                    VerreButton(
-                        text = s.settingsBatteryOptAction,
-                        onClick = { openBatteryOptimizationSettings(context) },
-                        icon = Icons.Outlined.BatterySaver,
-                        variant = VerreButtonVariant.Outline,
-                        small = true,
-                    )
-                }
-            }
-
-            VerreDivider()
-
-            // Android App Notifications
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Notifications & background monitor
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(s.settingsNotificationsSection, style = VerreType.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = c.foreground)
-
-                val shape = RoundedCornerShape(VerreRadius.md)
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shape)
-                        .background(c.muted)
-                        .border(1.dp, c.border, shape)
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(s.settingsNotifPermissionLabel, style = VerreType.smMedium, color = c.foreground)
-                        VerreBadge(
-                            text = if (notifAllowed) s.settingsNotifPermissionGranted else s.settingsNotifPermissionDenied,
-                            tone = if (notifAllowed) VerreBadgeTone.Success else VerreBadgeTone.Warning,
-                        )
-                    }
-                    VerreButton(
-                        text = if (notifAllowed) s.settingsNotifSystemAction else s.settingsNotifGrantAction,
-                        onClick = {
-                            if (!notifAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                runCatching { notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
-                                    .onFailure { openAppNotificationSettings(context) }
-                            } else {
-                                openAppNotificationSettings(context)
-                            }
-                        },
-                        icon = Icons.Outlined.NotificationsActive,
-                        variant = if (notifAllowed) VerreButtonVariant.Outline else VerreButtonVariant.Primary,
-                        small = true,
+                    Text(
+                        text = s.settingsBgMonitorToggle,
+                        style = VerreType.sm,
+                        color = c.foreground,
+                        modifier = Modifier.weight(1f),
                     )
-                }
-
-                SettingsSwitchRow(
-                    label = s.settingsNotifMasterToggle,
-                    checked = notificationsEnabled,
-                    onCheckedChange = { enabled ->
-                        sessionManager.setNotificationsEnabled(enabled)
-                        if (enabled && !notifAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            runCatching { notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
-                        }
-                    },
-                )
-                if (notificationsEnabled) {
-                    SettingsSwitchRow(
-                        label = s.settingsNotifApprovalsToggle,
-                        checked = notifyApprovals,
-                        onCheckedChange = { sessionManager.setNotifyApprovals(it) },
-                    )
-                    SettingsSwitchRow(
-                        label = s.settingsNotifCompletedToggle,
-                        checked = notifyCompleted,
-                        onCheckedChange = { sessionManager.setNotifyCompleted(it) },
-                    )
-                    SettingsSwitchRow(
-                        label = s.settingsNotifFailedToggle,
-                        checked = notifyFailed,
-                        onCheckedChange = { sessionManager.setNotifyFailed(it) },
+                    Switch(
+                        checked = bgMonitorEnabled,
+                        onCheckedChange = { sessionManager.setBackgroundMonitorEnabled(it) },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = c.accent,
+                            uncheckedThumbColor = c.mutedForeground,
+                            uncheckedTrackColor = c.muted,
+                            uncheckedBorderColor = c.border,
+                        ),
                     )
                 }
             }
@@ -492,41 +293,6 @@ fun SettingsDialog(
 }
 
 @Composable
-private fun SettingsSwitchRow(
-    label: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    val c = VerrePalette.colors
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 42.dp)
-            .clickable { onCheckedChange(!checked) },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text(
-            text = label,
-            style = VerreType.sm,
-            color = c.foreground,
-            modifier = Modifier.weight(1f),
-        )
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = c.accent,
-                uncheckedThumbColor = c.mutedForeground,
-                uncheckedTrackColor = c.muted,
-                uncheckedBorderColor = c.border,
-            ),
-        )
-    }
-}
-
-@Composable
 private fun <T> SegmentedOptionRow(
     options: List<Pair<T, String>>,
     selected: T,
@@ -548,11 +314,10 @@ private fun <T> SegmentedOptionRow(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 34.dp)
                     .clip(RoundedCornerShape(VerreRadius.sm))
                     .background(if (active) c.surface else Color.Transparent)
                     .clickable { onSelect(value) }
-                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                    .padding(vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -560,7 +325,6 @@ private fun <T> SegmentedOptionRow(
                     style = if (active) VerreType.smMedium else VerreType.sm,
                     color = if (active) c.foreground else c.mutedForeground,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

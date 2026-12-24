@@ -20,12 +20,6 @@ enum class AppLanguage {
     EN_US,
 }
 
-enum class BackgroundPowerMode {
-    SMART_SAVER,
-    ALWAYS_CONNECTED,
-    FOREGROUND_ONLY,
-}
-
 @Serializable
 data class SavedHost(
     val origin: String,
@@ -55,29 +49,16 @@ class HostStore(context: Context) {
     private val json = Json { ignoreUnknownKeys = true }
 
     private val prefs: SharedPreferences by lazy {
-        createEncryptedPrefs()
-    }
-
-    private fun createEncryptedPrefs(): SharedPreferences {
-        fun build(): SharedPreferences {
-            val masterKey = MasterKey.Builder(appContext)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            return EncryptedSharedPreferences.create(
-                appContext,
-                PREFS_NAME,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-            )
-        }
-        return runCatching { build() }.getOrElse {
-            // Recover cleanly if OEM Android 15 Keystore state becomes unreadable after an update.
-            runCatching { appContext.deleteSharedPreferences(PREFS_NAME) }
-            runCatching { build() }.getOrElse {
-                appContext.getSharedPreferences(PREFS_FALLBACK_NAME, Context.MODE_PRIVATE)
-            }
-        }
+        val masterKey = MasterKey.Builder(appContext)
+            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+            .build()
+        EncryptedSharedPreferences.create(
+            appContext,
+            PREFS_NAME,
+            masterKey,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+        )
     }
 
     private val draftPrefs: SharedPreferences by lazy {
@@ -191,53 +172,6 @@ class HostStore(context: Context) {
         prefs.edit().putBoolean(KEY_BG_MONITOR, enabled).apply()
     }
 
-    fun backgroundPowerMode(): BackgroundPowerMode {
-        val raw = draftPrefs.getString(KEY_POWER_MODE, null)
-        if (raw != null) {
-            return runCatching { BackgroundPowerMode.valueOf(raw) }.getOrDefault(BackgroundPowerMode.SMART_SAVER)
-        }
-        return if (backgroundMonitorEnabled()) {
-            BackgroundPowerMode.ALWAYS_CONNECTED
-        } else {
-            BackgroundPowerMode.SMART_SAVER
-        }
-    }
-
-    fun setBackgroundPowerMode(mode: BackgroundPowerMode) {
-        draftPrefs.edit().putString(KEY_POWER_MODE, mode.name).apply()
-        setBackgroundMonitorEnabled(mode == BackgroundPowerMode.ALWAYS_CONNECTED)
-    }
-
-    fun notificationsEnabled(): Boolean = draftPrefs.getBoolean(KEY_NOTIF_ENABLED, true)
-
-    fun setNotificationsEnabled(enabled: Boolean) {
-        draftPrefs.edit().putBoolean(KEY_NOTIF_ENABLED, enabled).apply()
-    }
-
-    fun notifyApprovals(): Boolean = draftPrefs.getBoolean(KEY_NOTIFY_APPROVALS, true)
-
-    fun setNotifyApprovals(enabled: Boolean) {
-        draftPrefs.edit().putBoolean(KEY_NOTIFY_APPROVALS, enabled).apply()
-    }
-
-    fun notifyCompleted(): Boolean = draftPrefs.getBoolean(KEY_NOTIFY_COMPLETED, true)
-
-    fun setNotifyCompleted(enabled: Boolean) {
-        draftPrefs.edit().putBoolean(KEY_NOTIFY_COMPLETED, enabled).apply()
-    }
-
-    fun notifyFailed(): Boolean = draftPrefs.getBoolean(KEY_NOTIFY_FAILED, true)
-
-    fun setNotifyFailed(enabled: Boolean) {
-        draftPrefs.edit().putBoolean(KEY_NOTIFY_FAILED, enabled).apply()
-    }
-
-    fun hapticsEnabled(): Boolean = draftPrefs.getBoolean(KEY_HAPTICS, true)
-
-    fun setHapticsEnabled(enabled: Boolean) {
-        draftPrefs.edit().putBoolean(KEY_HAPTICS, enabled).apply()
-    }
-
     fun appearanceMode(): AppearanceMode {
         val raw = draftPrefs.getString(KEY_APPEARANCE, null) ?: return AppearanceMode.SYSTEM
         return runCatching { AppearanceMode.valueOf(raw) }.getOrDefault(AppearanceMode.SYSTEM)
@@ -337,7 +271,6 @@ class HostStore(context: Context) {
 
     private companion object {
         const val PREFS_NAME = "verre_secure_hosts"
-        const val PREFS_FALLBACK_NAME = "verre_hosts_fallback"
         const val KEY_HOSTS = "hosts_v1"
         const val KEY_ACTIVE_ORIGIN = "active_origin"
         const val KEY_BG_MONITOR = "bg_monitor_enabled"
@@ -345,12 +278,6 @@ class HostStore(context: Context) {
         const val KEY_DRAFTS = "drafts_v1"
         const val KEY_APPEARANCE = "appearance_mode_v1"
         const val KEY_LANGUAGE = "app_language_v1"
-        const val KEY_POWER_MODE = "bg_power_mode_v1"
-        const val KEY_NOTIF_ENABLED = "notifications_enabled_v1"
-        const val KEY_NOTIFY_APPROVALS = "notify_approvals_v1"
-        const val KEY_NOTIFY_COMPLETED = "notify_completed_v1"
-        const val KEY_NOTIFY_FAILED = "notify_failed_v1"
-        const val KEY_HAPTICS = "haptics_enabled_v1"
         const val MAX_DRAFTS = 50
     }
 }

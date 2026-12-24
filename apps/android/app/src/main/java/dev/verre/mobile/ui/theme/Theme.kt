@@ -12,9 +12,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
@@ -236,14 +233,9 @@ object VerreType {
     val monoSm = token(11.5.sp, FontWeight.Normal, 16.sp, family = FontFamily.Monospace)
 }
 
-private object NoOpHapticFeedback : HapticFeedback {
-    override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
-}
-
 @Composable
 fun VerreTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    hapticsEnabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val palette = if (darkTheme) DarkVerreColors else LightVerreColors
@@ -309,13 +301,7 @@ fun VerreTheme(
         labelSmall = VerreType.xs,
     )
 
-    val currentHaptics = LocalHapticFeedback.current
-    val resolvedHaptics = if (hapticsEnabled) currentHaptics else NoOpHapticFeedback
-
-    CompositionLocalProvider(
-        LocalVerreColors provides palette,
-        LocalHapticFeedback provides resolvedHaptics,
-    ) {
+    CompositionLocalProvider(LocalVerreColors provides palette) {
         MaterialTheme(
             colorScheme = m3Colors,
             typography = m3Typography,
