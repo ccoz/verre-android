@@ -619,74 +619,76 @@ private fun SidebarProjectRow(
     val haptics = LocalHapticFeedback.current
     var menuOpen by remember { mutableStateOf(false) }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 46.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .combinedClickable(
-                onClick = onToggleCollapsed,
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    menuOpen = true
-                },
-            )
-            .padding(start = 6.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
-    ) {
-        Icon(
-            imageVector = if (collapsed) Icons.Rounded.ChevronRight else Icons.Rounded.KeyboardArrowDown,
-            contentDescription = null,
-            tint = c.mutedForeground,
-            modifier = Modifier.size(16.dp),
-        )
-        if (project.exists) {
-            VerreProjectMonogram(name = project.name, size = 18.dp)
-        } else {
+    Box {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 46.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .combinedClickable(
+                    onClick = onToggleCollapsed,
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        menuOpen = true
+                    },
+                )
+                .padding(start = 6.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
             Icon(
-                imageVector = if (collapsed) Icons.Outlined.Folder else Icons.Outlined.FolderOpen,
+                imageVector = if (collapsed) Icons.Rounded.ChevronRight else Icons.Rounded.KeyboardArrowDown,
                 contentDescription = null,
                 tint = c.mutedForeground,
-                modifier = Modifier.size(17.dp),
+                modifier = Modifier.size(16.dp),
+            )
+            if (project.exists) {
+                VerreProjectMonogram(name = project.name, size = 18.dp)
+            } else {
+                Icon(
+                    imageVector = if (collapsed) Icons.Outlined.Folder else Icons.Outlined.FolderOpen,
+                    contentDescription = null,
+                    tint = c.mutedForeground,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+            Text(
+                text = project.name,
+                style = VerreType.bodyMedium,
+                color = c.foreground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (project.pinned) {
+                Icon(
+                    imageVector = Icons.Outlined.PushPin,
+                    contentDescription = null,
+                    tint = c.mutedForeground,
+                    modifier = Modifier.size(13.dp),
+                )
+            }
+            Text(
+                text = threadCount.toString(),
+                style = VerreType.sm.tabular,
+                color = c.mutedForeground,
+            )
+            VerreIconButton(
+                icon = Icons.Outlined.MoreHoriz,
+                contentDescription = s.headerMoreTooltip,
+                onClick = { menuOpen = true },
+                size = 32.dp,
+                iconSize = 17.dp,
+            )
+            VerreIconButton(
+                icon = Icons.Rounded.Add,
+                contentDescription = s.sidebarNewChat,
+                onClick = onNewThread,
+                enabled = connected,
+                size = 32.dp,
+                iconSize = 18.dp,
             )
         }
-        Text(
-            text = project.name,
-            style = VerreType.bodyMedium,
-            color = c.foreground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (project.pinned) {
-            Icon(
-                imageVector = Icons.Outlined.PushPin,
-                contentDescription = null,
-                tint = c.mutedForeground,
-                modifier = Modifier.size(13.dp),
-            )
-        }
-        Text(
-            text = threadCount.toString(),
-            style = VerreType.sm.tabular,
-            color = c.mutedForeground,
-        )
-        VerreIconButton(
-            icon = Icons.Outlined.MoreHoriz,
-            contentDescription = s.headerMoreTooltip,
-            onClick = { menuOpen = true },
-            size = 32.dp,
-            iconSize = 17.dp,
-        )
-        VerreIconButton(
-            icon = Icons.Rounded.Add,
-            contentDescription = s.sidebarNewChat,
-            onClick = onNewThread,
-            enabled = connected,
-            size = 32.dp,
-            iconSize = 18.dp,
-        )
     }
 
     if (menuOpen) {
@@ -768,77 +770,79 @@ private fun SidebarThreadRow(
     val needsInput = thread.status == FfiThreadStatus.AWAITING_INPUT || thread.openQuestion
     val displayTitle = thread.title.trim().ifEmpty { s.sidebarUntitled }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) c.sidebarRowActive else Color.Transparent)
-            .combinedClickable(
-                onClick = onSelect,
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    menuOpen = true
-                },
-            )
-            .padding(horizontal = 10.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
+    Box {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (selected) c.sidebarRowActive else Color.Transparent)
+                .combinedClickable(
+                    onClick = onSelect,
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        menuOpen = true
+                    },
+                )
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.Center,
         ) {
-            when {
-                attaching || thread.status == FfiThreadStatus.RUNNING -> VerreSpinner(size = 16.dp, color = c.accent)
-                needsInput -> Icon(
-                    imageVector = Icons.Outlined.WarningAmber,
-                    contentDescription = null,
-                    tint = c.warning,
-                    modifier = Modifier.size(18.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+            ) {
+                when {
+                    attaching || thread.status == FfiThreadStatus.RUNNING -> VerreSpinner(size = 16.dp, color = c.accent)
+                    needsInput -> Icon(
+                        imageVector = Icons.Outlined.WarningAmber,
+                        contentDescription = null,
+                        tint = c.warning,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    thread.status == FfiThreadStatus.ERROR -> Icon(
+                        imageVector = Icons.Outlined.ErrorOutline,
+                        contentDescription = null,
+                        tint = c.danger,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    else -> VerreAgentBadge(agentId = thread.agentId, size = 18.dp)
+                }
+
+                Text(
+                    text = displayTitle,
+                    style = if (selected || unread) VerreType.bodyMedium else VerreType.body,
+                    color = c.foreground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
-                thread.status == FfiThreadStatus.ERROR -> Icon(
-                    imageVector = Icons.Outlined.ErrorOutline,
-                    contentDescription = null,
-                    tint = c.danger,
-                    modifier = Modifier.size(18.dp),
+
+                if (unread && !needsInput && thread.status == FfiThreadStatus.IDLE) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(c.accent),
+                    )
+                }
+
+                Text(
+                    text = formatRelativeTime(thread.updatedAt, nowMs, s.isZh),
+                    style = VerreType.sm.tabular,
+                    color = c.mutedForeground,
                 )
-                else -> VerreAgentBadge(agentId = thread.agentId, size = 18.dp)
             }
 
-            Text(
-                text = displayTitle,
-                style = if (selected || unread) VerreType.bodyMedium else VerreType.body,
-                color = c.foreground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-
-            if (unread && !needsInput && thread.status == FfiThreadStatus.IDLE) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(c.accent),
+            if (!snippet.isNullOrBlank()) {
+                Text(
+                    text = snippet,
+                    style = VerreType.sm,
+                    color = c.mutedForeground,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-
-            Text(
-                text = formatRelativeTime(thread.updatedAt, nowMs, s.isZh),
-                style = VerreType.sm.tabular,
-                color = c.mutedForeground,
-            )
-        }
-
-        if (!snippet.isNullOrBlank()) {
-            Text(
-                text = snippet,
-                style = VerreType.sm,
-                color = c.mutedForeground,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 

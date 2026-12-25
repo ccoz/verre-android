@@ -355,9 +355,11 @@ private val MODEL_TIER_TOKENS = setOf(
     "spark", "mini",
 )
 
+private val MODEL_TOKEN_SPLIT_REGEX = Regex("[^a-z0-9]+")
+
 private fun tokenizeModelText(text: String): List<String> =
     text.lowercase(Locale.US)
-        .split(Regex("[^a-z0-9]+"))
+        .split(MODEL_TOKEN_SPLIT_REGEX)
         .filter { it.isNotEmpty() }
 
 private fun extractModelFamilies(text: String): Set<String> {
