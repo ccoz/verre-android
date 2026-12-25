@@ -10,287 +10,287 @@ import java.util.Locale
  * Exact 1:1 port of `verre-remote/apps/desktop/src/locales/{zh-CN,en-US}/app.ftl`.
  */
 @Immutable
-data class VerreStrings(
-    val isZh: Boolean,
-    val appTitle: String,
+sealed class VerreStrings {
+    abstract val isZh: Boolean
+    abstract val appTitle: String
     // Common actions
-    val actionClose: String,
-    val actionCancel: String,
-    val actionSave: String,
-    val actionDone: String,
-    val actionCopy: String,
-    val actionClear: String,
-    val actionRefresh: String,
-    val actionRemove: String,
-    val actionAdd: String,
-    val actionOpen: String,
-    val actionBrowse: String,
-    val actionUp: String,
-    val actionConnect: String,
-    val actionReconnect: String,
-    val actionSettings: String,
-    val actionRetry: String,
-    val actionLoading: String,
+    abstract val actionClose: String
+    abstract val actionCancel: String
+    abstract val actionSave: String
+    abstract val actionDone: String
+    abstract val actionCopy: String
+    abstract val actionClear: String
+    abstract val actionRefresh: String
+    abstract val actionRemove: String
+    abstract val actionAdd: String
+    abstract val actionOpen: String
+    abstract val actionBrowse: String
+    abstract val actionUp: String
+    abstract val actionConnect: String
+    abstract val actionReconnect: String
+    abstract val actionSettings: String
+    abstract val actionRetry: String
+    abstract val actionLoading: String
     // Status
-    val statusIdle: String,
-    val statusRunning: String,
-    val statusAwaitingInput: String,
-    val statusError: String,
-    val statusLive: String,
-    val statusArchived: String,
-    val statusStreaming: String,
+    abstract val statusIdle: String
+    abstract val statusRunning: String
+    abstract val statusAwaitingInput: String
+    abstract val statusError: String
+    abstract val statusLive: String
+    abstract val statusArchived: String
+    abstract val statusStreaming: String
     // Sidebar
-    val sidebarNoHost: String,
-    val sidebarNewChat: String,
-    val sidebarSearch: String,
-    val sidebarSearchPlaceholder: String,
-    val sidebarProjects: String,
-    val sidebarNoProjects: String,
-    val sidebarQuickChats: String,
-    val sidebarNoMatches: String,
-    val sidebarEmptyNoHost: String,
-    val sidebarEmptyThreads: String,
-    val sidebarPinned: String,
-    val sidebarUntitled: String,
-    val sidebarCollapseTooltip: String,
-    val sidebarExpandTooltip: String,
-    val sidebarHostsTooltip: String,
-    val sidebarUsageTooltip: String,
-    val sidebarNoRateLimits: String,
-    val sidebarTooltipReconnect: String,
-    val sidebarTooltipRefresh: String,
-    val sidebarTooltipSettings: String,
-    val sidebarPinProject: String,
-    val sidebarUnpinProject: String,
-    val sidebarArchiveAllProject: String,
-    val sidebarRemoveProject: String,
-    val sidebarRemoveProjectTitle: String,
-    val sidebarRemoveProjectAddedBody: String,
-    val sidebarRemoveProjectHideBody: String,
-    val sidebarRemoveProjectConfirm: String,
-    val sidebarAddProject: String,
-    val usageCurrentModelBadge: String,
+    abstract val sidebarNoHost: String
+    abstract val sidebarNewChat: String
+    abstract val sidebarSearch: String
+    abstract val sidebarSearchPlaceholder: String
+    abstract val sidebarProjects: String
+    abstract val sidebarNoProjects: String
+    abstract val sidebarQuickChats: String
+    abstract val sidebarNoMatches: String
+    abstract val sidebarEmptyNoHost: String
+    abstract val sidebarEmptyThreads: String
+    abstract val sidebarPinned: String
+    abstract val sidebarUntitled: String
+    abstract val sidebarCollapseTooltip: String
+    abstract val sidebarExpandTooltip: String
+    abstract val sidebarHostsTooltip: String
+    abstract val sidebarUsageTooltip: String
+    abstract val sidebarNoRateLimits: String
+    abstract val sidebarTooltipReconnect: String
+    abstract val sidebarTooltipRefresh: String
+    abstract val sidebarTooltipSettings: String
+    abstract val sidebarPinProject: String
+    abstract val sidebarUnpinProject: String
+    abstract val sidebarArchiveAllProject: String
+    abstract val sidebarRemoveProject: String
+    abstract val sidebarRemoveProjectTitle: String
+    abstract val sidebarRemoveProjectAddedBody: String
+    abstract val sidebarRemoveProjectHideBody: String
+    abstract val sidebarRemoveProjectConfirm: String
+    abstract val sidebarAddProject: String
+    abstract val usageCurrentModelBadge: String
     // Header
-    val headerNewConversation: String,
-    val headerManageHosts: String,
-    val headerRename: String,
-    val headerPin: String,
-    val headerUnpin: String,
-    val headerArchive: String,
-    val headerRestore: String,
-    val headerRelease: String,
-    val headerClearError: String,
-    val headerGit: String,
-    val headerFiles: String,
-    val headerRaw: String,
-    val headerMoreTooltip: String,
+    abstract val headerNewConversation: String
+    abstract val headerManageHosts: String
+    abstract val headerRename: String
+    abstract val headerPin: String
+    abstract val headerUnpin: String
+    abstract val headerArchive: String
+    abstract val headerRestore: String
+    abstract val headerRelease: String
+    abstract val headerClearError: String
+    abstract val headerGit: String
+    abstract val headerFiles: String
+    abstract val headerRaw: String
+    abstract val headerMoreTooltip: String
     // Welcome & empty states
-    val welcomeTitle: String,
-    val welcomeDesc: String,
-    val welcomeCta: String,
-    val emptySelectTitle: String,
-    val emptySelectDesc: String,
-    val loadingConversation: String,
+    abstract val welcomeTitle: String
+    abstract val welcomeDesc: String
+    abstract val welcomeCta: String
+    abstract val emptySelectTitle: String
+    abstract val emptySelectDesc: String
+    abstract val loadingConversation: String
     // Banners
-    val bannerRepair: String,
+    abstract val bannerRepair: String
     // New thread
-    val newThreadTitle: String,
-    val newThreadAgent: String,
-    val composerQuickChat: String,
-    val composerProjectSearch: String,
-    val composerNoProjects: String,
-    val composerAddFolder: String,
-    val composerNoAgents: String,
-    val composerNeedsSignIn: String,
-    val composerRefreshAgents: String,
-    val remoteAddFolderLocal: String,
+    abstract val newThreadTitle: String
+    abstract val newThreadAgent: String
+    abstract val composerQuickChat: String
+    abstract val composerProjectSearch: String
+    abstract val composerNoProjects: String
+    abstract val composerAddFolder: String
+    abstract val composerNoAgents: String
+    abstract val composerNeedsSignIn: String
+    abstract val composerRefreshAgents: String
+    abstract val remoteAddFolderLocal: String
     // Timeline
-    val timelineLoadEarlier: String,
-    val timelineLoadingEarlier: String,
-    val timelineRetryEarlier: String,
-    val timelineJumpLatest: String,
-    val timelineEmptyTitle: String,
-    val timelineEmptyDesc: String,
-    val timelineCopiedResponse: String,
-    val timelineCopiedCode: String,
-    val timelineCopiedLink: String,
-    val timelineCopiedMessage: String,
-    val timelineThinkingLabel: String,
-    val timelineViewChild: String,
-    val timelinePlan: String,
-    val timelineActionNeeded: String,
-    val timelineOpenQuestion: String,
-    val timelineCancelled: String,
-    val timelineTimedOut: String,
-    val timelineLoadingToolOutput: String,
-    val timelineSubmitAnswers: String,
-    val timelineAnswerPlaceholder: String,
-    val timelineWorking: String,
-    val itemSubagent: String,
+    abstract val timelineLoadEarlier: String
+    abstract val timelineLoadingEarlier: String
+    abstract val timelineRetryEarlier: String
+    abstract val timelineJumpLatest: String
+    abstract val timelineEmptyTitle: String
+    abstract val timelineEmptyDesc: String
+    abstract val timelineCopiedResponse: String
+    abstract val timelineCopiedCode: String
+    abstract val timelineCopiedLink: String
+    abstract val timelineCopiedMessage: String
+    abstract val timelineThinkingLabel: String
+    abstract val timelineViewChild: String
+    abstract val timelinePlan: String
+    abstract val timelineActionNeeded: String
+    abstract val timelineOpenQuestion: String
+    abstract val timelineCancelled: String
+    abstract val timelineTimedOut: String
+    abstract val timelineLoadingToolOutput: String
+    abstract val timelineSubmitAnswers: String
+    abstract val timelineAnswerPlaceholder: String
+    abstract val timelineWorking: String
+    abstract val itemSubagent: String
     // Composer
-    val composerCancelQueuedTooltip: String,
-    val composerCancelSend: String,
-    val composerCheckStatus: String,
-    val composerSendAnyway: String,
-    val composerDismiss: String,
-    val composerReadonly: String,
-    val composerCloseMentionsTooltip: String,
-    val composerPlaceholderDisconnected: String,
-    val composerPlaceholderSteer: String,
-    val composerPlaceholderQueue: String,
-    val composerPlaceholderGeneric: String,
-    val composerLoadOptions: String,
-    val composerAddTooltip: String,
-    val composerMoreOptions: String,
-    val composerResetDefault: String,
-    val composerStop: String,
-    val composerSend: String,
-    val composerSteer: String,
-    val composerQueue: String,
-    val composerContextShort: String,
-    val usageLimitsTitle: String,
-    val usageResetDone: String,
-    val usageUpdatedNow: String,
-    val composerCommandsHeader: String,
-    val composerVoiceHold: String,
-    val composerVoiceTranscribing: String,
+    abstract val composerCancelQueuedTooltip: String
+    abstract val composerCancelSend: String
+    abstract val composerCheckStatus: String
+    abstract val composerSendAnyway: String
+    abstract val composerDismiss: String
+    abstract val composerReadonly: String
+    abstract val composerCloseMentionsTooltip: String
+    abstract val composerPlaceholderDisconnected: String
+    abstract val composerPlaceholderSteer: String
+    abstract val composerPlaceholderQueue: String
+    abstract val composerPlaceholderGeneric: String
+    abstract val composerLoadOptions: String
+    abstract val composerAddTooltip: String
+    abstract val composerMoreOptions: String
+    abstract val composerResetDefault: String
+    abstract val composerStop: String
+    abstract val composerSend: String
+    abstract val composerSteer: String
+    abstract val composerQueue: String
+    abstract val composerContextShort: String
+    abstract val usageLimitsTitle: String
+    abstract val usageResetDone: String
+    abstract val usageUpdatedNow: String
+    abstract val composerCommandsHeader: String
+    abstract val composerVoiceHold: String
+    abstract val composerVoiceTranscribing: String
     // Hosts dialog
-    val hostsDialogTitle: String,
-    val hostsPaired: String,
-    val hostsActive: String,
-    val hostsAdmin: String,
-    val hostsRemoveTooltip: String,
-    val hostsPairNew: String,
-    val hostsPairHint: String,
-    val hostsAddressLabel: String,
-    val hostsAddressPlaceholder: String,
-    val hostsCodeLabel: String,
-    val hostsCodePlaceholder: String,
-    val hostsDeviceLabel: String,
-    val hostsDevicePlaceholder: String,
-    val hostsRetryTip: String,
-    val hostsPairing: String,
-    val hostsPairConnect: String,
-    val hostsPairedToast: String,
-    val hostsScanQr: String,
+    abstract val hostsDialogTitle: String
+    abstract val hostsPaired: String
+    abstract val hostsActive: String
+    abstract val hostsAdmin: String
+    abstract val hostsRemoveTooltip: String
+    abstract val hostsPairNew: String
+    abstract val hostsPairHint: String
+    abstract val hostsAddressLabel: String
+    abstract val hostsAddressPlaceholder: String
+    abstract val hostsCodeLabel: String
+    abstract val hostsCodePlaceholder: String
+    abstract val hostsDeviceLabel: String
+    abstract val hostsDevicePlaceholder: String
+    abstract val hostsRetryTip: String
+    abstract val hostsPairing: String
+    abstract val hostsPairConnect: String
+    abstract val hostsPairedToast: String
+    abstract val hostsScanQr: String
     // Drawer
-    val drawerTabGit: String,
-    val drawerTabFile: String,
-    val drawerTabRaw: String,
-    val drawerTabSide: String,
-    val drawerCloseTooltip: String,
-    val drawerNoWorkspace: String,
-    val drawerNoWorkspaceGit: String,
-    val drawerNoWorkspaceFile: String,
-    val drawerNotGit: String,
-    val drawerGitClean: String,
-    val drawerBinaryDiff: String,
-    val drawerNoDiff: String,
-    val drawerDiffTruncated: String,
-    val drawerFilePlaceholder: String,
-    val drawerFileEmpty: String,
-    val drawerTruncated: String,
-    val drawerCopiedFile: String,
-    val drawerPdfHint: String,
-    val drawerDownloadPdf: String,
-    val drawerIsDir: String,
-    val drawerNoThread: String,
-    val drawerNoThreadRaw: String,
-    val drawerRawFilter: String,
-    val drawerRawAll: String,
-    val drawerRawCopyAll: String,
-    val drawerRawCopiedAll: String,
-    val drawerRawCopiedEntry: String,
-    val drawerCopyPathTooltip: String,
-    val drawerMentionFileTooltip: String,
-    val drawerPreviewFileTooltip: String,
-    val drawerCopiedPath: String,
-    val drawerLoadingRaw: String,
-    val drawerRawEmpty: String,
+    abstract val drawerTabGit: String
+    abstract val drawerTabFile: String
+    abstract val drawerTabRaw: String
+    abstract val drawerTabSide: String
+    abstract val drawerCloseTooltip: String
+    abstract val drawerNoWorkspace: String
+    abstract val drawerNoWorkspaceGit: String
+    abstract val drawerNoWorkspaceFile: String
+    abstract val drawerNotGit: String
+    abstract val drawerGitClean: String
+    abstract val drawerBinaryDiff: String
+    abstract val drawerNoDiff: String
+    abstract val drawerDiffTruncated: String
+    abstract val drawerFilePlaceholder: String
+    abstract val drawerFileEmpty: String
+    abstract val drawerTruncated: String
+    abstract val drawerCopiedFile: String
+    abstract val drawerPdfHint: String
+    abstract val drawerDownloadPdf: String
+    abstract val drawerIsDir: String
+    abstract val drawerNoThread: String
+    abstract val drawerNoThreadRaw: String
+    abstract val drawerRawFilter: String
+    abstract val drawerRawAll: String
+    abstract val drawerRawCopyAll: String
+    abstract val drawerRawCopiedAll: String
+    abstract val drawerRawCopiedEntry: String
+    abstract val drawerCopyPathTooltip: String
+    abstract val drawerMentionFileTooltip: String
+    abstract val drawerPreviewFileTooltip: String
+    abstract val drawerCopiedPath: String
+    abstract val drawerLoadingRaw: String
+    abstract val drawerRawEmpty: String
     // Side question
-    val sideTitle: String,
-    val sidePlaceholder: String,
-    val sideAsk: String,
-    val sideClear: String,
-    val sideEmpty: String,
-    val sideSeparate: String,
-    val sideCommand: String,
-    val sideTextOnly: String,
-    val sideUnsupported: String,
+    abstract val sideTitle: String
+    abstract val sidePlaceholder: String
+    abstract val sideAsk: String
+    abstract val sideClear: String
+    abstract val sideEmpty: String
+    abstract val sideSeparate: String
+    abstract val sideCommand: String
+    abstract val sideTextOnly: String
+    abstract val sideUnsupported: String
     // Settings
-    val settingsTitle: String,
-    val settingsAppearance: String,
-    val settingsThemeSystem: String,
-    val settingsThemeLight: String,
-    val settingsThemeDark: String,
-    val settingsLanguage: String,
-    val settingsLangSystem: String,
-    val settingsNotificationsSection: String,
-    val settingsBgMonitorToggle: String,
-    val settingsConnectedHost: String,
-    val settingsRevokeSelf: String,
-    val settingsHostProjects: String,
-    val settingsProjectPathPlaceholder: String,
-    val settingsManageHostHint: String,
+    abstract val settingsTitle: String
+    abstract val settingsAppearance: String
+    abstract val settingsThemeSystem: String
+    abstract val settingsThemeLight: String
+    abstract val settingsThemeDark: String
+    abstract val settingsLanguage: String
+    abstract val settingsLangSystem: String
+    abstract val settingsNotificationsSection: String
+    abstract val settingsBgMonitorToggle: String
+    abstract val settingsConnectedHost: String
+    abstract val settingsRevokeSelf: String
+    abstract val settingsHostProjects: String
+    abstract val settingsProjectPathPlaceholder: String
+    abstract val settingsManageHostHint: String
     // History edit / Fork / Rewind
-    val itemForkFromHere: String,
-    val threadFork: String,
-    val threadForked: String,
-    val threadDetachBackgroundTitle: String,
-    val threadDetachBackgroundBody: String,
-    val historyRollback: String,
-    val historyRewindFiles: String,
-    val historyRollbackTitle: String,
-    val historyRollbackBody: String,
-    val historyRollbackConfirm: String,
-    val historyReleaseAndEdit: String,
-    val historyEditInBranch: String,
-    val historyEditInBranchTitle: String,
-    val historyEditInBranchBody: String,
-    val historyEditInBranchConfirm: String,
-    val historyEditInNewChat: String,
-    val historyEditInNewChatTitle: String,
-    val historyEditInNewChatBody: String,
-    val historyEditInNewChatConfirm: String,
-    val historyImagesNotRestored: String,
-    val historyRewindTitle: String,
-    val historyRewindBody: String,
-    val historyChecking: String,
-    val historyRewindUnavailable: String,
-    val historyRewindNoFiles: String,
-    val historyRewindConfirm: String,
-    val historyRewound: String,
+    abstract val itemForkFromHere: String
+    abstract val threadFork: String
+    abstract val threadForked: String
+    abstract val threadDetachBackgroundTitle: String
+    abstract val threadDetachBackgroundBody: String
+    abstract val historyRollback: String
+    abstract val historyRewindFiles: String
+    abstract val historyRollbackTitle: String
+    abstract val historyRollbackBody: String
+    abstract val historyRollbackConfirm: String
+    abstract val historyReleaseAndEdit: String
+    abstract val historyEditInBranch: String
+    abstract val historyEditInBranchTitle: String
+    abstract val historyEditInBranchBody: String
+    abstract val historyEditInBranchConfirm: String
+    abstract val historyEditInNewChat: String
+    abstract val historyEditInNewChatTitle: String
+    abstract val historyEditInNewChatBody: String
+    abstract val historyEditInNewChatConfirm: String
+    abstract val historyImagesNotRestored: String
+    abstract val historyRewindTitle: String
+    abstract val historyRewindBody: String
+    abstract val historyChecking: String
+    abstract val historyRewindUnavailable: String
+    abstract val historyRewindNoFiles: String
+    abstract val historyRewindConfirm: String
+    abstract val historyRewound: String
     // Find
-    val findPlaceholder: String,
-    val findPrevious: String,
-    val findNext: String,
-    val findClose: String,
-    val findNoResults: String,
+    abstract val findPlaceholder: String
+    abstract val findPrevious: String
+    abstract val findNext: String
+    abstract val findClose: String
+    abstract val findNoResults: String
     // Thread menu & delete
-    val threadOpenParent: String,
-    val threadCopyResume: String,
-    val threadCopiedResume: String,
-    val threadCopyMarkdown: String,
-    val threadCopiedMarkdown: String,
-    val threadExportMarkdown: String,
-    val threadCopyId: String,
-    val threadCopiedId: String,
-    val threadMarkUnread: String,
-    val threadMarkRead: String,
-    val threadResumeSession: String,
-    val threadResumingSession: String,
-    val threadSessionResumed: String,
-    val threadDelete: String,
-    val threadDeleteTitle: String,
-    val threadDeleteConfirm: String,
-    val threadDeleted: String,
+    abstract val threadOpenParent: String
+    abstract val threadCopyResume: String
+    abstract val threadCopiedResume: String
+    abstract val threadCopyMarkdown: String
+    abstract val threadCopiedMarkdown: String
+    abstract val threadExportMarkdown: String
+    abstract val threadCopyId: String
+    abstract val threadCopiedId: String
+    abstract val threadMarkUnread: String
+    abstract val threadMarkRead: String
+    abstract val threadResumeSession: String
+    abstract val threadResumingSession: String
+    abstract val threadSessionResumed: String
+    abstract val threadDelete: String
+    abstract val threadDeleteTitle: String
+    abstract val threadDeleteConfirm: String
+    abstract val threadDeleted: String
     // Folder browser
-    val folderTitle: String,
-    val folderChoose: String,
-    val folderUp: String,
-    val folderDrives: String,
-    val folderEmpty: String,
-) {
+    abstract val folderTitle: String
+    abstract val folderChoose: String
+    abstract val folderUp: String
+    abstract val folderDrives: String
+    abstract val folderEmpty: String
+
     fun sidebarSearchResults(count: Int) = if (isZh) "搜索结果（$count）" else "Search results ($count)"
     fun sidebarHideArchived(count: Int) = if (isZh) "隐藏归档（$count）" else "Hide archived ($count)"
     fun sidebarShowArchived(count: Int) = if (isZh) "显示归档（$count）" else "Show archived ($count)"
@@ -366,537 +366,539 @@ data class VerreStrings(
     fun projectRemovedToast(name: String) = if (isZh) "已移除项目 $name" else "Removed project $name"
 }
 
-val ZhVerreStrings = VerreStrings(
-    isZh = true,
-    appTitle = "Verre Remote",
-    actionClose = "关闭",
-    actionCancel = "取消",
-    actionSave = "保存",
-    actionDone = "完成",
-    actionCopy = "复制",
-    actionClear = "清除",
-    actionRefresh = "刷新",
-    actionRemove = "移除",
-    actionAdd = "添加",
-    actionOpen = "打开",
-    actionBrowse = "浏览",
-    actionUp = "上一级",
-    actionConnect = "连接",
-    actionReconnect = "重连",
-    actionSettings = "设置",
-    actionRetry = "重试",
-    actionLoading = "加载中…",
-    statusIdle = "空闲",
-    statusRunning = "运行中",
-    statusAwaitingInput = "等待处理",
-    statusError = "出错",
-    statusLive = "在线",
-    statusArchived = "已归档",
-    statusStreaming = "输出中…",
-    sidebarNoHost = "未连接主机",
-    sidebarNewChat = "新建对话",
-    sidebarSearch = "搜索",
-    sidebarSearchPlaceholder = "搜索会话…",
-    sidebarProjects = "项目",
-    sidebarNoProjects = "还没有项目。新建一个会话即可添加。",
-    sidebarQuickChats = "快速对话",
-    sidebarNoMatches = "没有匹配的会话",
-    sidebarEmptyNoHost = "配对一台远程 Verre 主机以查看会话。",
-    sidebarEmptyThreads = "当前暂无会话。",
-    sidebarPinned = "已置顶",
-    sidebarUntitled = "未命名对话",
-    sidebarCollapseTooltip = "收起侧边栏",
-    sidebarExpandTooltip = "展开侧边栏",
-    sidebarHostsTooltip = "切换或配对远程主机",
-    sidebarUsageTooltip = "Agent 额度与用量",
-    sidebarNoRateLimits = "当前连接的 Agent 暂无额度数据。",
-    sidebarTooltipReconnect = "重新连接远程主机",
-    sidebarTooltipRefresh = "刷新会话与项目列表",
-    sidebarTooltipSettings = "设置",
-    sidebarPinProject = "置顶项目",
-    sidebarUnpinProject = "取消置顶项目",
-    sidebarArchiveAllProject = "归档此项目全部会话",
-    sidebarRemoveProject = "删除项目",
-    sidebarRemoveProjectTitle = "从首页移除此项目？",
-    sidebarRemoveProjectAddedBody = "将从 Verre 项目列表移除该文件夹，不会删除远程主机磁盘上的任何文件。",
-    sidebarRemoveProjectHideBody = "将从首页项目列表中移除（隐藏）此项目及其会话入口，本地磁盘文件不受影响。",
-    sidebarRemoveProjectConfirm = "移除项目",
-    sidebarAddProject = "添加项目",
-    usageCurrentModelBadge = "当前模型",
-    headerNewConversation = "新建对话",
-    headerManageHosts = "管理主机",
-    headerRename = "重命名",
-    headerPin = "置顶",
-    headerUnpin = "取消置顶",
-    headerArchive = "归档",
-    headerRestore = "恢复",
-    headerRelease = "释放进程",
-    headerClearError = "清除错误提示",
-    headerGit = "Git",
-    headerFiles = "文件",
-    headerRaw = "原始日志",
-    headerMoreTooltip = "会话操作",
-    welcomeTitle = "连接到远程 Verre 主机",
-    welcomeDesc = "通过 Tailscale Serve、自建 HTTPS 反向代理或私网局域网直接控制远程 Verre 编程 Agent —— 无需浏览器，也无需本地 Agent 运行时。",
-    welcomeCta = "配对远程主机",
-    emptySelectTitle = "选择一个会话",
-    emptySelectDesc = "从左侧选择一个历史会话，或在远程 Verre 主机上发起新的对话。",
-    loadingConversation = "正在加载会话…",
-    bannerRepair = "重新配对",
-    newThreadTitle = "新建会话",
-    newThreadAgent = "Agent",
-    composerQuickChat = "快速对话",
-    composerProjectSearch = "项目…",
-    composerNoProjects = "未找到匹配的项目",
-    composerAddFolder = "添加文件夹…",
-    composerNoAgents = "未检测到可用 Agent",
-    composerNeedsSignIn = "需要登录",
-    composerRefreshAgents = "刷新 Agent",
-    remoteAddFolderLocal = "需要主机管理权限配对码才能添加远程主机目录",
-    timelineLoadEarlier = "加载更早消息",
-    timelineLoadingEarlier = "正在加载更早消息…",
-    timelineRetryEarlier = "重试",
-    timelineJumpLatest = "回到最新",
-    timelineEmptyTitle = "暂无消息",
-    timelineEmptyDesc = "在下方输入内容以继续远程主机上的该会话。",
-    timelineCopiedResponse = "已复制回复内容",
-    timelineCopiedCode = "已复制代码块",
-    timelineCopiedLink = "已复制链接到剪贴板",
-    timelineCopiedMessage = "已复制消息",
-    timelineThinkingLabel = "思考",
-    timelineViewChild = "查看 →",
-    timelinePlan = "执行计划",
-    timelineActionNeeded = "需要确认",
-    timelineOpenQuestion = "待回答问题",
-    timelineCancelled = "已取消",
-    timelineTimedOut = "已超时",
-    timelineLoadingToolOutput = "正在加载输出…",
-    timelineSubmitAnswers = "提交回答",
-    timelineAnswerPlaceholder = "输入你的回答…",
-    timelineWorking = "正在处理…",
-    itemSubagent = "子代理",
-    composerCancelQueuedTooltip = "取消排队消息",
-    composerCancelSend = "取消发送",
-    composerCheckStatus = "检查状态",
-    composerSendAnyway = "仍然发送",
-    composerDismiss = "忽略",
-    composerReadonly = "该会话为只读历史记录，当前 Agent 无法继续对话。",
-    composerCloseMentionsTooltip = "关闭补全",
-    composerPlaceholderDisconnected = "连接已断开，正在重连远程主机…",
-    composerPlaceholderSteer = "发送中途引导消息…",
-    composerPlaceholderQueue = "加入下一轮排队消息…",
-    composerPlaceholderGeneric = "给远程 Agent 发消息…",
-    composerLoadOptions = "加载选项",
-    composerAddTooltip = "选择要上传的图片",
-    composerMoreOptions = "更多选项",
-    composerResetDefault = "恢复默认",
-    composerStop = "停止",
-    composerSend = "发送",
-    composerSteer = "引导",
-    composerQueue = "排队",
-    composerContextShort = "上下文",
-    usageLimitsTitle = "用量额度",
-    usageResetDone = "已重置",
-    usageUpdatedNow = "刚刚更新",
-    composerCommandsHeader = "斜杠指令",
-    composerVoiceHold = "语音输入",
-    composerVoiceTranscribing = "正在转写语音…",
-    hostsDialogTitle = "远程 Verre 主机",
-    hostsPaired = "已配对主机",
-    hostsActive = "当前连接",
-    hostsAdmin = "主机管理权限",
-    hostsRemoveTooltip = "移除已保存主机",
-    hostsPairNew = "配对新主机",
-    hostsPairHint = "粘贴远程 Verre「设置 → 远程访问」生成的 #pair= 配对链接，扫描二维码，或手动输入主机地址与一次性配对码。",
-    hostsAddressLabel = "主机地址或配对链接",
-    hostsAddressPlaceholder = "https://machine.tailnet.ts.net:8443 或 http://192.168.1.10:47600/#pair=...",
-    hostsCodeLabel = "配对码",
-    hostsCodePlaceholder = "一次性配对码",
-    hostsDeviceLabel = "设备名称",
-    hostsDevicePlaceholder = "我的设备",
-    hostsRetryTip = "提示：若超时但主机已消耗配对码，直接再次点击配对会自动复用同一会话提案以安全恢复。",
-    hostsPairing = "配对中…",
-    hostsPairConnect = "配对并连接",
-    hostsPairedToast = "已成功配对远程 Verre 主机",
-    hostsScanQr = "扫二维码",
-    drawerTabGit = "Git 变更",
-    drawerTabFile = "文件预览",
-    drawerTabRaw = "原始日志",
-    drawerTabSide = "旁问",
-    drawerCloseTooltip = "关闭侧栏",
-    drawerNoWorkspace = "无工作区",
-    drawerNoWorkspaceGit = "打开关联项目目录的会话即可查看 Git 状态与 Diff。",
-    drawerNoWorkspaceFile = "打开关联工作区的会话即可预览项目文件。",
-    drawerNotGit = "当前目录不是 Git 仓库。",
-    drawerGitClean = "工作区很干净，暂无未提交改动。",
-    drawerBinaryDiff = "二进制文件，无法预览文本差异。",
-    drawerNoDiff = "未返回差异内容。",
-    drawerDiffTruncated = "差异内容超出主机大小限制，已截断。",
-    drawerFilePlaceholder = "相对文件路径（例如 Cargo.toml）",
-    drawerFileEmpty = "在上方输入相对路径，或在对话时间线中点击文件引用。",
-    drawerTruncated = "已截断",
-    drawerCopiedFile = "已复制文件内容",
-    drawerPdfHint = "PDF 文件由远程主机直接流式传输下载。",
-    drawerDownloadPdf = "下载 PDF",
-    drawerIsDir = "该路径是远程主机上的目录。",
-    drawerNoThread = "未打开会话",
-    drawerNoThreadRaw = "打开任意会话即可审查与原生 Agent 的原始通信日志。",
-    drawerRawFilter = "过滤原始日志…",
-    drawerRawAll = "全部",
-    drawerRawCopyAll = "全部复制",
-    drawerRawCopiedAll = "已复制原始日志",
-    drawerRawCopiedEntry = "已复制该条日志",
-    drawerCopyPathTooltip = "复制路径",
-    drawerMentionFileTooltip = "在输入框中引用",
-    drawerPreviewFileTooltip = "预览文件",
-    drawerCopiedPath = "已复制路径",
-    drawerLoadingRaw = "正在加载原始通信日志…",
-    drawerRawEmpty = "该会话暂无原始日志（尚未在 Verre 中附加运行过）。",
-    sideTitle = "旁问",
-    sidePlaceholder = "提问，不加入对话…",
-    sideAsk = "提问",
-    sideClear = "清空",
-    sideEmpty = "回答会用到这个对话的上下文，但不会写进对话。",
-    sideSeparate = "每次旁问都会独立执行，不会保留此前旁问的上下文。",
-    sideCommand = "旁问一句，不打断当前任务",
-    sideTextOnly = "旁问只支持文字。",
-    sideUnsupported = "当前会话或 Agent 不支持旁问。",
-    settingsTitle = "设置",
-    settingsAppearance = "外观主题",
-    settingsThemeSystem = "跟随系统",
-    settingsThemeLight = "浅色",
-    settingsThemeDark = "深色",
-    settingsLanguage = "界面语言",
-    settingsLangSystem = "跟随系统",
-    settingsNotificationsSection = "通知与后台连接",
-    settingsBgMonitorToggle = "后台保活（锁屏/切后台持续接收审批与完成通知）",
-    settingsConnectedHost = "当前连接的远程主机",
-    settingsRevokeSelf = "在远程主机上撤销本设备",
-    settingsHostProjects = "远程主机项目",
-    settingsProjectPathPlaceholder = "远程主机上的绝对目录路径",
-    settingsManageHostHint = "添加远程主机目录需要使用 HTTPS 主机管理配对码；手动添加且无会话的空项目仍可直接移除。",
-    itemForkFromHere = "从这里分叉",
-    threadFork = "分叉会话",
-    threadForked = "已分叉新会话",
-    threadDetachBackgroundTitle = "仍有后台任务正在运行",
-    threadDetachBackgroundBody = "释放进程可能会中断当前后台任务，是否继续释放并编辑？",
-    historyRollback = "从这里编辑",
-    historyRewindFiles = "恢复文件至此检查点",
-    historyRollbackTitle = "从这条消息编辑？",
-    historyRollbackBody = "移除这一轮及之后的对话，文件改动不撤销。",
-    historyRollbackConfirm = "编辑",
-    historyReleaseAndEdit = "释放进程并编辑",
-    historyEditInBranch = "分支编辑",
-    historyEditInBranchTitle = "在新分支编辑？",
-    historyEditInBranchBody = "从此消息前新建分支，原对话与文件改动保留。",
-    historyEditInBranchConfirm = "分支编辑",
-    historyEditInNewChat = "在新对话编辑",
-    historyEditInNewChatTitle = "在新对话编辑？",
-    historyEditInNewChatBody = "将此消息带入新对话，原对话保留。",
-    historyEditInNewChatConfirm = "新建对话",
-    historyImagesNotRestored = "部分图片无法恢复，请重新添加。",
-    historyRewindTitle = "恢复文件？",
-    historyRewindBody = "受跟踪的文件会恢复到此消息之前的状态，对话内容保留。",
-    historyChecking = "正在检查检查点…",
-    historyRewindUnavailable = "此消息没有可用的文件检查点。",
-    historyRewindNoFiles = "没有文件会改变。",
-    historyRewindConfirm = "恢复文件",
-    historyRewound = "文件已恢复",
-    findPlaceholder = "在会话中查找",
-    findPrevious = "上一个匹配",
-    findNext = "下一个匹配",
-    findClose = "关闭查找",
-    findNoResults = "无结果",
-    threadOpenParent = "打开父会话",
-    threadCopyResume = "复制续接命令",
-    threadCopiedResume = "已复制续接命令",
-    threadCopyMarkdown = "复制为 Markdown",
-    threadCopiedMarkdown = "已复制为 Markdown",
-    threadExportMarkdown = "分享 / 导出 Markdown",
-    threadCopyId = "复制会话 ID",
-    threadCopiedId = "已复制会话 ID",
-    threadMarkUnread = "标为未读",
-    threadMarkRead = "标为已读",
-    threadResumeSession = "恢复会话",
-    threadResumingSession = "正在恢复会话…",
-    threadSessionResumed = "已在远程主机恢复会话",
-    threadDelete = "删除对话…",
-    threadDeleteTitle = "永久删除这个对话？",
-    threadDeleteConfirm = "删除",
-    threadDeleted = "已删除对话",
-    folderTitle = "选择文件夹",
-    folderChoose = "选择此文件夹",
-    folderUp = "上一级",
-    folderDrives = "输入远程主机路径或驱动器",
-    folderEmpty = "空文件夹",
-)
+@Immutable
+object ZhVerreStrings : VerreStrings() {
+    override val isZh = true
+    override val appTitle = "Verre Remote"
+    override val actionClose = "关闭"
+    override val actionCancel = "取消"
+    override val actionSave = "保存"
+    override val actionDone = "完成"
+    override val actionCopy = "复制"
+    override val actionClear = "清除"
+    override val actionRefresh = "刷新"
+    override val actionRemove = "移除"
+    override val actionAdd = "添加"
+    override val actionOpen = "打开"
+    override val actionBrowse = "浏览"
+    override val actionUp = "上一级"
+    override val actionConnect = "连接"
+    override val actionReconnect = "重连"
+    override val actionSettings = "设置"
+    override val actionRetry = "重试"
+    override val actionLoading = "加载中…"
+    override val statusIdle = "空闲"
+    override val statusRunning = "运行中"
+    override val statusAwaitingInput = "等待处理"
+    override val statusError = "出错"
+    override val statusLive = "在线"
+    override val statusArchived = "已归档"
+    override val statusStreaming = "输出中…"
+    override val sidebarNoHost = "未连接主机"
+    override val sidebarNewChat = "新建对话"
+    override val sidebarSearch = "搜索"
+    override val sidebarSearchPlaceholder = "搜索会话…"
+    override val sidebarProjects = "项目"
+    override val sidebarNoProjects = "还没有项目。新建一个会话即可添加。"
+    override val sidebarQuickChats = "快速对话"
+    override val sidebarNoMatches = "没有匹配的会话"
+    override val sidebarEmptyNoHost = "配对一台远程 Verre 主机以查看会话。"
+    override val sidebarEmptyThreads = "当前暂无会话。"
+    override val sidebarPinned = "已置顶"
+    override val sidebarUntitled = "未命名对话"
+    override val sidebarCollapseTooltip = "收起侧边栏"
+    override val sidebarExpandTooltip = "展开侧边栏"
+    override val sidebarHostsTooltip = "切换或配对远程主机"
+    override val sidebarUsageTooltip = "Agent 额度与用量"
+    override val sidebarNoRateLimits = "当前连接的 Agent 暂无额度数据。"
+    override val sidebarTooltipReconnect = "重新连接远程主机"
+    override val sidebarTooltipRefresh = "刷新会话与项目列表"
+    override val sidebarTooltipSettings = "设置"
+    override val sidebarPinProject = "置顶项目"
+    override val sidebarUnpinProject = "取消置顶项目"
+    override val sidebarArchiveAllProject = "归档此项目全部会话"
+    override val sidebarRemoveProject = "删除项目"
+    override val sidebarRemoveProjectTitle = "从首页移除此项目？"
+    override val sidebarRemoveProjectAddedBody = "将从 Verre 项目列表移除该文件夹，不会删除远程主机磁盘上的任何文件。"
+    override val sidebarRemoveProjectHideBody = "将从首页项目列表中移除（隐藏）此项目及其会话入口，本地磁盘文件不受影响。"
+    override val sidebarRemoveProjectConfirm = "移除项目"
+    override val sidebarAddProject = "添加项目"
+    override val usageCurrentModelBadge = "当前模型"
+    override val headerNewConversation = "新建对话"
+    override val headerManageHosts = "管理主机"
+    override val headerRename = "重命名"
+    override val headerPin = "置顶"
+    override val headerUnpin = "取消置顶"
+    override val headerArchive = "归档"
+    override val headerRestore = "恢复"
+    override val headerRelease = "释放进程"
+    override val headerClearError = "清除错误提示"
+    override val headerGit = "Git"
+    override val headerFiles = "文件"
+    override val headerRaw = "原始日志"
+    override val headerMoreTooltip = "会话操作"
+    override val welcomeTitle = "连接到远程 Verre 主机"
+    override val welcomeDesc = "通过 Tailscale Serve、自建 HTTPS 反向代理或私网局域网直接控制远程 Verre 编程 Agent —— 无需浏览器，也无需本地 Agent 运行时。"
+    override val welcomeCta = "配对远程主机"
+    override val emptySelectTitle = "选择一个会话"
+    override val emptySelectDesc = "从左侧选择一个历史会话，或在远程 Verre 主机上发起新的对话。"
+    override val loadingConversation = "正在加载会话…"
+    override val bannerRepair = "重新配对"
+    override val newThreadTitle = "新建会话"
+    override val newThreadAgent = "Agent"
+    override val composerQuickChat = "快速对话"
+    override val composerProjectSearch = "项目…"
+    override val composerNoProjects = "未找到匹配的项目"
+    override val composerAddFolder = "添加文件夹…"
+    override val composerNoAgents = "未检测到可用 Agent"
+    override val composerNeedsSignIn = "需要登录"
+    override val composerRefreshAgents = "刷新 Agent"
+    override val remoteAddFolderLocal = "需要主机管理权限配对码才能添加远程主机目录"
+    override val timelineLoadEarlier = "加载更早消息"
+    override val timelineLoadingEarlier = "正在加载更早消息…"
+    override val timelineRetryEarlier = "重试"
+    override val timelineJumpLatest = "回到最新"
+    override val timelineEmptyTitle = "暂无消息"
+    override val timelineEmptyDesc = "在下方输入内容以继续远程主机上的该会话。"
+    override val timelineCopiedResponse = "已复制回复内容"
+    override val timelineCopiedCode = "已复制代码块"
+    override val timelineCopiedLink = "已复制链接到剪贴板"
+    override val timelineCopiedMessage = "已复制消息"
+    override val timelineThinkingLabel = "思考"
+    override val timelineViewChild = "查看 →"
+    override val timelinePlan = "执行计划"
+    override val timelineActionNeeded = "需要确认"
+    override val timelineOpenQuestion = "待回答问题"
+    override val timelineCancelled = "已取消"
+    override val timelineTimedOut = "已超时"
+    override val timelineLoadingToolOutput = "正在加载输出…"
+    override val timelineSubmitAnswers = "提交回答"
+    override val timelineAnswerPlaceholder = "输入你的回答…"
+    override val timelineWorking = "正在处理…"
+    override val itemSubagent = "子代理"
+    override val composerCancelQueuedTooltip = "取消排队消息"
+    override val composerCancelSend = "取消发送"
+    override val composerCheckStatus = "检查状态"
+    override val composerSendAnyway = "仍然发送"
+    override val composerDismiss = "忽略"
+    override val composerReadonly = "该会话为只读历史记录，当前 Agent 无法继续对话。"
+    override val composerCloseMentionsTooltip = "关闭补全"
+    override val composerPlaceholderDisconnected = "连接已断开，正在重连远程主机…"
+    override val composerPlaceholderSteer = "发送中途引导消息…"
+    override val composerPlaceholderQueue = "加入下一轮排队消息…"
+    override val composerPlaceholderGeneric = "给远程 Agent 发消息…"
+    override val composerLoadOptions = "加载选项"
+    override val composerAddTooltip = "选择要上传的图片"
+    override val composerMoreOptions = "更多选项"
+    override val composerResetDefault = "恢复默认"
+    override val composerStop = "停止"
+    override val composerSend = "发送"
+    override val composerSteer = "引导"
+    override val composerQueue = "排队"
+    override val composerContextShort = "上下文"
+    override val usageLimitsTitle = "用量额度"
+    override val usageResetDone = "已重置"
+    override val usageUpdatedNow = "刚刚更新"
+    override val composerCommandsHeader = "斜杠指令"
+    override val composerVoiceHold = "语音输入"
+    override val composerVoiceTranscribing = "正在转写语音…"
+    override val hostsDialogTitle = "远程 Verre 主机"
+    override val hostsPaired = "已配对主机"
+    override val hostsActive = "当前连接"
+    override val hostsAdmin = "主机管理权限"
+    override val hostsRemoveTooltip = "移除已保存主机"
+    override val hostsPairNew = "配对新主机"
+    override val hostsPairHint = "粘贴远程 Verre「设置 → 远程访问」生成的 #pair= 配对链接，扫描二维码，或手动输入主机地址与一次性配对码。"
+    override val hostsAddressLabel = "主机地址或配对链接"
+    override val hostsAddressPlaceholder = "https://machine.tailnet.ts.net:8443 或 http://192.168.1.10:47600/#pair=..."
+    override val hostsCodeLabel = "配对码"
+    override val hostsCodePlaceholder = "一次性配对码"
+    override val hostsDeviceLabel = "设备名称"
+    override val hostsDevicePlaceholder = "我的设备"
+    override val hostsRetryTip = "提示：若超时但主机已消耗配对码，直接再次点击配对会自动复用同一会话提案以安全恢复。"
+    override val hostsPairing = "配对中…"
+    override val hostsPairConnect = "配对并连接"
+    override val hostsPairedToast = "已成功配对远程 Verre 主机"
+    override val hostsScanQr = "扫二维码"
+    override val drawerTabGit = "Git 变更"
+    override val drawerTabFile = "文件预览"
+    override val drawerTabRaw = "原始日志"
+    override val drawerTabSide = "旁问"
+    override val drawerCloseTooltip = "关闭侧栏"
+    override val drawerNoWorkspace = "无工作区"
+    override val drawerNoWorkspaceGit = "打开关联项目目录的会话即可查看 Git 状态与 Diff。"
+    override val drawerNoWorkspaceFile = "打开关联工作区的会话即可预览项目文件。"
+    override val drawerNotGit = "当前目录不是 Git 仓库。"
+    override val drawerGitClean = "工作区很干净，暂无未提交改动。"
+    override val drawerBinaryDiff = "二进制文件，无法预览文本差异。"
+    override val drawerNoDiff = "未返回差异内容。"
+    override val drawerDiffTruncated = "差异内容超出主机大小限制，已截断。"
+    override val drawerFilePlaceholder = "相对文件路径（例如 Cargo.toml）"
+    override val drawerFileEmpty = "在上方输入相对路径，或在对话时间线中点击文件引用。"
+    override val drawerTruncated = "已截断"
+    override val drawerCopiedFile = "已复制文件内容"
+    override val drawerPdfHint = "PDF 文件由远程主机直接流式传输下载。"
+    override val drawerDownloadPdf = "下载 PDF"
+    override val drawerIsDir = "该路径是远程主机上的目录。"
+    override val drawerNoThread = "未打开会话"
+    override val drawerNoThreadRaw = "打开任意会话即可审查与原生 Agent 的原始通信日志。"
+    override val drawerRawFilter = "过滤原始日志…"
+    override val drawerRawAll = "全部"
+    override val drawerRawCopyAll = "全部复制"
+    override val drawerRawCopiedAll = "已复制原始日志"
+    override val drawerRawCopiedEntry = "已复制该条日志"
+    override val drawerCopyPathTooltip = "复制路径"
+    override val drawerMentionFileTooltip = "在输入框中引用"
+    override val drawerPreviewFileTooltip = "预览文件"
+    override val drawerCopiedPath = "已复制路径"
+    override val drawerLoadingRaw = "正在加载原始通信日志…"
+    override val drawerRawEmpty = "该会话暂无原始日志（尚未在 Verre 中附加运行过）。"
+    override val sideTitle = "旁问"
+    override val sidePlaceholder = "提问，不加入对话…"
+    override val sideAsk = "提问"
+    override val sideClear = "清空"
+    override val sideEmpty = "回答会用到这个对话的上下文，但不会写进对话。"
+    override val sideSeparate = "每次旁问都会独立执行，不会保留此前旁问的上下文。"
+    override val sideCommand = "旁问一句，不打断当前任务"
+    override val sideTextOnly = "旁问只支持文字。"
+    override val sideUnsupported = "当前会话或 Agent 不支持旁问。"
+    override val settingsTitle = "设置"
+    override val settingsAppearance = "外观主题"
+    override val settingsThemeSystem = "跟随系统"
+    override val settingsThemeLight = "浅色"
+    override val settingsThemeDark = "深色"
+    override val settingsLanguage = "界面语言"
+    override val settingsLangSystem = "跟随系统"
+    override val settingsNotificationsSection = "通知与后台连接"
+    override val settingsBgMonitorToggle = "后台保活（锁屏/切后台持续接收审批与完成通知）"
+    override val settingsConnectedHost = "当前连接的远程主机"
+    override val settingsRevokeSelf = "在远程主机上撤销本设备"
+    override val settingsHostProjects = "远程主机项目"
+    override val settingsProjectPathPlaceholder = "远程主机上的绝对目录路径"
+    override val settingsManageHostHint = "添加远程主机目录需要使用 HTTPS 主机管理配对码；手动添加且无会话的空项目仍可直接移除。"
+    override val itemForkFromHere = "从这里分叉"
+    override val threadFork = "分叉会话"
+    override val threadForked = "已分叉新会话"
+    override val threadDetachBackgroundTitle = "仍有后台任务正在运行"
+    override val threadDetachBackgroundBody = "释放进程可能会中断当前后台任务，是否继续释放并编辑？"
+    override val historyRollback = "从这里编辑"
+    override val historyRewindFiles = "恢复文件至此检查点"
+    override val historyRollbackTitle = "从这条消息编辑？"
+    override val historyRollbackBody = "移除这一轮及之后的对话，文件改动不撤销。"
+    override val historyRollbackConfirm = "编辑"
+    override val historyReleaseAndEdit = "释放进程并编辑"
+    override val historyEditInBranch = "分支编辑"
+    override val historyEditInBranchTitle = "在新分支编辑？"
+    override val historyEditInBranchBody = "从此消息前新建分支，原对话与文件改动保留。"
+    override val historyEditInBranchConfirm = "分支编辑"
+    override val historyEditInNewChat = "在新对话编辑"
+    override val historyEditInNewChatTitle = "在新对话编辑？"
+    override val historyEditInNewChatBody = "将此消息带入新对话，原对话保留。"
+    override val historyEditInNewChatConfirm = "新建对话"
+    override val historyImagesNotRestored = "部分图片无法恢复，请重新添加。"
+    override val historyRewindTitle = "恢复文件？"
+    override val historyRewindBody = "受跟踪的文件会恢复到此消息之前的状态，对话内容保留。"
+    override val historyChecking = "正在检查检查点…"
+    override val historyRewindUnavailable = "此消息没有可用的文件检查点。"
+    override val historyRewindNoFiles = "没有文件会改变。"
+    override val historyRewindConfirm = "恢复文件"
+    override val historyRewound = "文件已恢复"
+    override val findPlaceholder = "在会话中查找"
+    override val findPrevious = "上一个匹配"
+    override val findNext = "下一个匹配"
+    override val findClose = "关闭查找"
+    override val findNoResults = "无结果"
+    override val threadOpenParent = "打开父会话"
+    override val threadCopyResume = "复制续接命令"
+    override val threadCopiedResume = "已复制续接命令"
+    override val threadCopyMarkdown = "复制为 Markdown"
+    override val threadCopiedMarkdown = "已复制为 Markdown"
+    override val threadExportMarkdown = "分享 / 导出 Markdown"
+    override val threadCopyId = "复制会话 ID"
+    override val threadCopiedId = "已复制会话 ID"
+    override val threadMarkUnread = "标为未读"
+    override val threadMarkRead = "标为已读"
+    override val threadResumeSession = "恢复会话"
+    override val threadResumingSession = "正在恢复会话…"
+    override val threadSessionResumed = "已在远程主机恢复会话"
+    override val threadDelete = "删除对话…"
+    override val threadDeleteTitle = "永久删除这个对话？"
+    override val threadDeleteConfirm = "删除"
+    override val threadDeleted = "已删除对话"
+    override val folderTitle = "选择文件夹"
+    override val folderChoose = "选择此文件夹"
+    override val folderUp = "上一级"
+    override val folderDrives = "输入远程主机路径或驱动器"
+    override val folderEmpty = "空文件夹"
+}
 
-val EnVerreStrings = VerreStrings(
-    isZh = false,
-    appTitle = "Verre Remote",
-    actionClose = "Close",
-    actionCancel = "Cancel",
-    actionSave = "Save",
-    actionDone = "Done",
-    actionCopy = "Copy",
-    actionClear = "Clear",
-    actionRefresh = "Refresh",
-    actionRemove = "Remove",
-    actionAdd = "Add",
-    actionOpen = "Open",
-    actionBrowse = "Browse",
-    actionUp = "Up",
-    actionConnect = "Connect",
-    actionReconnect = "Reconnect",
-    actionSettings = "Settings",
-    actionRetry = "Retry",
-    actionLoading = "Loading…",
-    statusIdle = "Idle",
-    statusRunning = "Running",
-    statusAwaitingInput = "Needs input",
-    statusError = "Error",
-    statusLive = "Live",
-    statusArchived = "Archived",
-    statusStreaming = "Streaming…",
-    sidebarNoHost = "No host",
-    sidebarNewChat = "New chat",
-    sidebarSearch = "Search",
-    sidebarSearchPlaceholder = "Search threads…",
-    sidebarProjects = "Projects",
-    sidebarNoProjects = "No projects yet. Start a conversation to add one.",
-    sidebarQuickChats = "Quick chats",
-    sidebarNoMatches = "No matching threads",
-    sidebarEmptyNoHost = "Pair a remote Verre host to view conversations.",
-    sidebarEmptyThreads = "No conversations here yet.",
-    sidebarPinned = "Pinned",
-    sidebarUntitled = "Untitled conversation",
-    sidebarCollapseTooltip = "Collapse sidebar",
-    sidebarExpandTooltip = "Expand sidebar",
-    sidebarHostsTooltip = "Switch or pair remote hosts",
-    sidebarUsageTooltip = "Agent rate limits",
-    sidebarNoRateLimits = "No rate limits reported by connected agents yet.",
-    sidebarTooltipReconnect = "Reconnect to remote host",
-    sidebarTooltipRefresh = "Refresh threads and projects",
-    sidebarTooltipSettings = "Settings",
-    sidebarPinProject = "Pin project",
-    sidebarUnpinProject = "Unpin project",
-    sidebarArchiveAllProject = "Archive all conversations",
-    sidebarRemoveProject = "Remove project",
-    sidebarRemoveProjectTitle = "Remove this project from home?",
-    sidebarRemoveProjectAddedBody = "Removes this folder from Verre's project list. Files on the remote host are not deleted.",
-    sidebarRemoveProjectHideBody = "Hides this project and its sessions from the home list. Files on disk remain untouched.",
-    sidebarRemoveProjectConfirm = "Remove",
-    sidebarAddProject = "Add project",
-    usageCurrentModelBadge = "Current",
-    headerNewConversation = "New conversation",
-    headerManageHosts = "Manage hosts",
-    headerRename = "Rename",
-    headerPin = "Pin",
-    headerUnpin = "Unpin",
-    headerArchive = "Archive",
-    headerRestore = "Restore",
-    headerRelease = "Release",
-    headerClearError = "Clear error",
-    headerGit = "Git",
-    headerFiles = "Files",
-    headerRaw = "Raw",
-    headerMoreTooltip = "Conversation actions",
-    welcomeTitle = "Connect to a remote Verre host",
-    welcomeDesc = "Control your remote Verre coding agents directly over Tailscale Serve, HTTPS reverse proxy, or private LAN — no browser or local agent runtime required.",
-    welcomeCta = "Pair a remote host",
-    emptySelectTitle = "Select a conversation",
-    emptySelectDesc = "Pick a thread from the sidebar or start a new conversation on your remote Verre host.",
-    loadingConversation = "Loading conversation…",
-    bannerRepair = "Re-pair",
-    newThreadTitle = "New thread",
-    newThreadAgent = "Agent",
-    composerQuickChat = "Quick chat",
-    composerProjectSearch = "Project…",
-    composerNoProjects = "No matching projects",
-    composerAddFolder = "Add folder…",
-    composerNoAgents = "No agents found",
-    composerNeedsSignIn = "Sign in required",
-    composerRefreshAgents = "Refresh agents",
-    remoteAddFolderLocal = "Adding host folders requires a Host Management pairing code",
-    timelineLoadEarlier = "Load earlier messages",
-    timelineLoadingEarlier = "Loading earlier messages…",
-    timelineRetryEarlier = "Retry",
-    timelineJumpLatest = "Jump to latest",
-    timelineEmptyTitle = "No messages yet",
-    timelineEmptyDesc = "Send a prompt below to continue this session on the remote host.",
-    timelineCopiedResponse = "Copied response",
-    timelineCopiedCode = "Copied code block",
-    timelineCopiedLink = "Copied link to clipboard",
-    timelineCopiedMessage = "Message copied",
-    timelineThinkingLabel = "Thinking",
-    timelineViewChild = "View →",
-    timelinePlan = "Plan",
-    timelineActionNeeded = "Action needed",
-    timelineOpenQuestion = "Open question",
-    timelineCancelled = "Cancelled",
-    timelineTimedOut = "Timed out",
-    timelineLoadingToolOutput = "Loading output…",
-    timelineSubmitAnswers = "Submit answers",
-    timelineAnswerPlaceholder = "Type your answer…",
-    timelineWorking = "Working…",
-    itemSubagent = "Subagent",
-    composerCancelQueuedTooltip = "Cancel queued message",
-    composerCancelSend = "Cancel send",
-    composerCheckStatus = "Check status",
-    composerSendAnyway = "Send anyway",
-    composerDismiss = "Dismiss",
-    composerReadonly = "This conversation is read-only history and cannot be resumed by this agent.",
-    composerCloseMentionsTooltip = "Close mentions",
-    composerPlaceholderDisconnected = "Disconnected — reconnecting to remote host…",
-    composerPlaceholderSteer = "Send a mid-turn steering message…",
-    composerPlaceholderQueue = "Queue next message…",
-    composerPlaceholderGeneric = "Message the remote agent…",
-    composerLoadOptions = "Load options",
-    composerAddTooltip = "Attach images",
-    composerMoreOptions = "More options",
-    composerResetDefault = "Reset to default",
-    composerStop = "Stop",
-    composerSend = "Send",
-    composerSteer = "Steer",
-    composerQueue = "Queue",
-    composerContextShort = "Context",
-    usageLimitsTitle = "Rate limits",
-    usageResetDone = "Reset",
-    usageUpdatedNow = "Updated just now",
-    composerCommandsHeader = "Commands",
-    composerVoiceHold = "Voice input",
-    composerVoiceTranscribing = "Transcribing voice…",
-    hostsDialogTitle = "Remote Verre Hosts",
-    hostsPaired = "Paired hosts",
-    hostsActive = "Active",
-    hostsAdmin = "Host admin",
-    hostsRemoveTooltip = "Remove saved host",
-    hostsPairNew = "Pair a new host",
-    hostsPairHint = "Paste a #pair= link from Verre Settings → Remote access, scan QR code, or enter host URL and one-time pairing code.",
-    hostsAddressLabel = "Host address or pairing link",
-    hostsAddressPlaceholder = "https://machine.tailnet.ts.net:8443 or http://192.168.1.10:47600/#pair=...",
-    hostsCodeLabel = "Pairing code",
-    hostsCodePlaceholder = "One-time code",
-    hostsDeviceLabel = "Device name",
-    hostsDevicePlaceholder = "My Device",
-    hostsRetryTip = "Tip: clicking Pair again reuses the same session proposal to recover safely if the host timed out after consuming the code.",
-    hostsPairing = "Pairing…",
-    hostsPairConnect = "Pair & Connect",
-    hostsPairedToast = "Paired with remote Verre host",
-    hostsScanQr = "Scan QR",
-    drawerTabGit = "Git",
-    drawerTabFile = "File",
-    drawerTabRaw = "Raw log",
-    drawerTabSide = "Side",
-    drawerCloseTooltip = "Close inspector",
-    drawerNoWorkspace = "No workspace",
-    drawerNoWorkspaceGit = "Open a thread with a project directory to inspect Git status and diffs.",
-    drawerNoWorkspaceFile = "Open a thread with a workspace folder to preview project files.",
-    drawerNotGit = "This directory is not a Git repository.",
-    drawerGitClean = "Working tree is clean.",
-    drawerBinaryDiff = "Binary file — diff preview unavailable.",
-    drawerNoDiff = "No diff content returned.",
-    drawerDiffTruncated = "Diff was truncated by the host size limit.",
-    drawerFilePlaceholder = "Relative file path (e.g. Cargo.toml)",
-    drawerFileEmpty = "Enter a relative path above or click a file reference in the timeline.",
-    drawerTruncated = "Truncated",
-    drawerCopiedFile = "Copied file content",
-    drawerPdfHint = "PDF preview is streamed directly from the remote host.",
-    drawerDownloadPdf = "Download PDF",
-    drawerIsDir = "This path is a directory on the remote host.",
-    drawerNoThread = "No open thread",
-    drawerNoThreadRaw = "Open a thread to inspect its exact wire traffic with the native agent.",
-    drawerRawFilter = "Filter wire log…",
-    drawerRawAll = "All",
-    drawerRawCopyAll = "Copy all",
-    drawerRawCopiedAll = "Copied wire log",
-    drawerRawCopiedEntry = "Copied entry",
-    drawerCopyPathTooltip = "Copy file path",
-    drawerMentionFileTooltip = "Mention in composer",
-    drawerPreviewFileTooltip = "Preview file",
-    drawerCopiedPath = "Copied path",
-    drawerLoadingRaw = "Loading raw wire log…",
-    drawerRawEmpty = "No wire log recorded for this session (not yet attached in Verre).",
-    sideTitle = "Side question",
-    sidePlaceholder = "Ask without adding to the conversation…",
-    sideAsk = "Ask",
-    sideClear = "Clear",
-    sideEmpty = "Answers use the context of this conversation and stay out of it.",
-    sideSeparate = "Each side question starts separately and does not see earlier side answers.",
-    sideCommand = "Ask a side question without interrupting",
-    sideTextOnly = "Side questions accept text only.",
-    sideUnsupported = "This agent does not support side questions on this session.",
-    settingsTitle = "Settings",
-    settingsAppearance = "Appearance",
-    settingsThemeSystem = "System",
-    settingsThemeLight = "Light",
-    settingsThemeDark = "Dark",
-    settingsLanguage = "Language",
-    settingsLangSystem = "Follow system",
-    settingsNotificationsSection = "Notifications & Background",
-    settingsBgMonitorToggle = "Background monitor (stay connected for approval & completion alerts)",
-    settingsConnectedHost = "Connected Remote Host",
-    settingsRevokeSelf = "Revoke this device on host",
-    settingsHostProjects = "Host Projects",
-    settingsProjectPathPlaceholder = "Absolute folder path on remote host",
-    settingsManageHostHint = "Adding host directories requires an HTTPS Host Management pairing code. Manually added empty projects can still be removed.",
-    itemForkFromHere = "Fork from here",
-    threadFork = "Fork thread",
-    threadForked = "Forked conversation",
-    threadDetachBackgroundTitle = "Background work is still running",
-    threadDetachBackgroundBody = "Releasing the session may interrupt active background tasks. Release and continue?",
-    historyRollback = "Edit from here",
-    historyRewindFiles = "Rewind files to this point",
-    historyRollbackTitle = "Edit from this message?",
-    historyRollbackBody = "Removes this message and later turns. File edits stay on disk.",
-    historyRollbackConfirm = "Edit",
-    historyReleaseAndEdit = "Release and edit",
-    historyEditInBranch = "Edit in new branch",
-    historyEditInBranchTitle = "Edit in a new branch?",
-    historyEditInBranchBody = "Starts a new branch before this message. Original chat and files stay as is.",
-    historyEditInBranchConfirm = "Branch & edit",
-    historyEditInNewChat = "Edit in new chat",
-    historyEditInNewChatTitle = "Edit in a new chat?",
-    historyEditInNewChatBody = "Opens a new chat with this message. Original chat stays as is.",
-    historyEditInNewChatConfirm = "New chat",
-    historyImagesNotRestored = "Some images could not be restored. Add them again.",
-    historyRewindTitle = "Rewind files?",
-    historyRewindBody = "Tracked files return to how they were before this message. The conversation is kept.",
-    historyChecking = "Checking checkpoint…",
-    historyRewindUnavailable = "No file checkpoint is available for this message.",
-    historyRewindNoFiles = "No files would change.",
-    historyRewindConfirm = "Rewind files",
-    historyRewound = "Files rewound",
-    findPlaceholder = "Find in thread",
-    findPrevious = "Previous match",
-    findNext = "Next match",
-    findClose = "Close find",
-    findNoResults = "No results",
-    threadOpenParent = "Open parent session",
-    threadCopyResume = "Copy resume command",
-    threadCopiedResume = "Copied resume command",
-    threadCopyMarkdown = "Copy as Markdown",
-    threadCopiedMarkdown = "Copied conversation as Markdown",
-    threadExportMarkdown = "Share / Export Markdown",
-    threadCopyId = "Copy session id",
-    threadCopiedId = "Copied session ID",
-    threadMarkUnread = "Mark unread",
-    threadMarkRead = "Mark read",
-    threadResumeSession = "Resume session",
-    threadResumingSession = "Resuming session…",
-    threadSessionResumed = "Session resumed on remote host",
-    threadDelete = "Delete…",
-    threadDeleteTitle = "Delete this conversation for good?",
-    threadDeleteConfirm = "Delete",
-    threadDeleted = "Conversation deleted",
-    folderTitle = "Select folder",
-    folderChoose = "Select folder",
-    folderUp = "Up",
-    folderDrives = "Host path or drives",
-    folderEmpty = "Empty folder",
-)
+@Immutable
+object EnVerreStrings : VerreStrings() {
+    override val isZh = false
+    override val appTitle = "Verre Remote"
+    override val actionClose = "Close"
+    override val actionCancel = "Cancel"
+    override val actionSave = "Save"
+    override val actionDone = "Done"
+    override val actionCopy = "Copy"
+    override val actionClear = "Clear"
+    override val actionRefresh = "Refresh"
+    override val actionRemove = "Remove"
+    override val actionAdd = "Add"
+    override val actionOpen = "Open"
+    override val actionBrowse = "Browse"
+    override val actionUp = "Up"
+    override val actionConnect = "Connect"
+    override val actionReconnect = "Reconnect"
+    override val actionSettings = "Settings"
+    override val actionRetry = "Retry"
+    override val actionLoading = "Loading…"
+    override val statusIdle = "Idle"
+    override val statusRunning = "Running"
+    override val statusAwaitingInput = "Needs input"
+    override val statusError = "Error"
+    override val statusLive = "Live"
+    override val statusArchived = "Archived"
+    override val statusStreaming = "Streaming…"
+    override val sidebarNoHost = "No host"
+    override val sidebarNewChat = "New chat"
+    override val sidebarSearch = "Search"
+    override val sidebarSearchPlaceholder = "Search threads…"
+    override val sidebarProjects = "Projects"
+    override val sidebarNoProjects = "No projects yet. Start a conversation to add one."
+    override val sidebarQuickChats = "Quick chats"
+    override val sidebarNoMatches = "No matching threads"
+    override val sidebarEmptyNoHost = "Pair a remote Verre host to view conversations."
+    override val sidebarEmptyThreads = "No conversations here yet."
+    override val sidebarPinned = "Pinned"
+    override val sidebarUntitled = "Untitled conversation"
+    override val sidebarCollapseTooltip = "Collapse sidebar"
+    override val sidebarExpandTooltip = "Expand sidebar"
+    override val sidebarHostsTooltip = "Switch or pair remote hosts"
+    override val sidebarUsageTooltip = "Agent rate limits"
+    override val sidebarNoRateLimits = "No rate limits reported by connected agents yet."
+    override val sidebarTooltipReconnect = "Reconnect to remote host"
+    override val sidebarTooltipRefresh = "Refresh threads and projects"
+    override val sidebarTooltipSettings = "Settings"
+    override val sidebarPinProject = "Pin project"
+    override val sidebarUnpinProject = "Unpin project"
+    override val sidebarArchiveAllProject = "Archive all conversations"
+    override val sidebarRemoveProject = "Remove project"
+    override val sidebarRemoveProjectTitle = "Remove this project from home?"
+    override val sidebarRemoveProjectAddedBody = "Removes this folder from Verre's project list. Files on the remote host are not deleted."
+    override val sidebarRemoveProjectHideBody = "Hides this project and its sessions from the home list. Files on disk remain untouched."
+    override val sidebarRemoveProjectConfirm = "Remove"
+    override val sidebarAddProject = "Add project"
+    override val usageCurrentModelBadge = "Current"
+    override val headerNewConversation = "New conversation"
+    override val headerManageHosts = "Manage hosts"
+    override val headerRename = "Rename"
+    override val headerPin = "Pin"
+    override val headerUnpin = "Unpin"
+    override val headerArchive = "Archive"
+    override val headerRestore = "Restore"
+    override val headerRelease = "Release"
+    override val headerClearError = "Clear error"
+    override val headerGit = "Git"
+    override val headerFiles = "Files"
+    override val headerRaw = "Raw"
+    override val headerMoreTooltip = "Conversation actions"
+    override val welcomeTitle = "Connect to a remote Verre host"
+    override val welcomeDesc = "Control your remote Verre coding agents directly over Tailscale Serve, HTTPS reverse proxy, or private LAN — no browser or local agent runtime required."
+    override val welcomeCta = "Pair a remote host"
+    override val emptySelectTitle = "Select a conversation"
+    override val emptySelectDesc = "Pick a thread from the sidebar or start a new conversation on your remote Verre host."
+    override val loadingConversation = "Loading conversation…"
+    override val bannerRepair = "Re-pair"
+    override val newThreadTitle = "New thread"
+    override val newThreadAgent = "Agent"
+    override val composerQuickChat = "Quick chat"
+    override val composerProjectSearch = "Project…"
+    override val composerNoProjects = "No matching projects"
+    override val composerAddFolder = "Add folder…"
+    override val composerNoAgents = "No agents found"
+    override val composerNeedsSignIn = "Sign in required"
+    override val composerRefreshAgents = "Refresh agents"
+    override val remoteAddFolderLocal = "Adding host folders requires a Host Management pairing code"
+    override val timelineLoadEarlier = "Load earlier messages"
+    override val timelineLoadingEarlier = "Loading earlier messages…"
+    override val timelineRetryEarlier = "Retry"
+    override val timelineJumpLatest = "Jump to latest"
+    override val timelineEmptyTitle = "No messages yet"
+    override val timelineEmptyDesc = "Send a prompt below to continue this session on the remote host."
+    override val timelineCopiedResponse = "Copied response"
+    override val timelineCopiedCode = "Copied code block"
+    override val timelineCopiedLink = "Copied link to clipboard"
+    override val timelineCopiedMessage = "Message copied"
+    override val timelineThinkingLabel = "Thinking"
+    override val timelineViewChild = "View →"
+    override val timelinePlan = "Plan"
+    override val timelineActionNeeded = "Action needed"
+    override val timelineOpenQuestion = "Open question"
+    override val timelineCancelled = "Cancelled"
+    override val timelineTimedOut = "Timed out"
+    override val timelineLoadingToolOutput = "Loading output…"
+    override val timelineSubmitAnswers = "Submit answers"
+    override val timelineAnswerPlaceholder = "Type your answer…"
+    override val timelineWorking = "Working…"
+    override val itemSubagent = "Subagent"
+    override val composerCancelQueuedTooltip = "Cancel queued message"
+    override val composerCancelSend = "Cancel send"
+    override val composerCheckStatus = "Check status"
+    override val composerSendAnyway = "Send anyway"
+    override val composerDismiss = "Dismiss"
+    override val composerReadonly = "This conversation is read-only history and cannot be resumed by this agent."
+    override val composerCloseMentionsTooltip = "Close mentions"
+    override val composerPlaceholderDisconnected = "Disconnected — reconnecting to remote host…"
+    override val composerPlaceholderSteer = "Send a mid-turn steering message…"
+    override val composerPlaceholderQueue = "Queue next message…"
+    override val composerPlaceholderGeneric = "Message the remote agent…"
+    override val composerLoadOptions = "Load options"
+    override val composerAddTooltip = "Attach images"
+    override val composerMoreOptions = "More options"
+    override val composerResetDefault = "Reset to default"
+    override val composerStop = "Stop"
+    override val composerSend = "Send"
+    override val composerSteer = "Steer"
+    override val composerQueue = "Queue"
+    override val composerContextShort = "Context"
+    override val usageLimitsTitle = "Rate limits"
+    override val usageResetDone = "Reset"
+    override val usageUpdatedNow = "Updated just now"
+    override val composerCommandsHeader = "Commands"
+    override val composerVoiceHold = "Voice input"
+    override val composerVoiceTranscribing = "Transcribing voice…"
+    override val hostsDialogTitle = "Remote Verre Hosts"
+    override val hostsPaired = "Paired hosts"
+    override val hostsActive = "Active"
+    override val hostsAdmin = "Host admin"
+    override val hostsRemoveTooltip = "Remove saved host"
+    override val hostsPairNew = "Pair a new host"
+    override val hostsPairHint = "Paste a #pair= link from Verre Settings → Remote access, scan QR code, or enter host URL and one-time pairing code."
+    override val hostsAddressLabel = "Host address or pairing link"
+    override val hostsAddressPlaceholder = "https://machine.tailnet.ts.net:8443 or http://192.168.1.10:47600/#pair=..."
+    override val hostsCodeLabel = "Pairing code"
+    override val hostsCodePlaceholder = "One-time code"
+    override val hostsDeviceLabel = "Device name"
+    override val hostsDevicePlaceholder = "My Device"
+    override val hostsRetryTip = "Tip: clicking Pair again reuses the same session proposal to recover safely if the host timed out after consuming the code."
+    override val hostsPairing = "Pairing…"
+    override val hostsPairConnect = "Pair & Connect"
+    override val hostsPairedToast = "Paired with remote Verre host"
+    override val hostsScanQr = "Scan QR"
+    override val drawerTabGit = "Git"
+    override val drawerTabFile = "File"
+    override val drawerTabRaw = "Raw log"
+    override val drawerTabSide = "Side"
+    override val drawerCloseTooltip = "Close inspector"
+    override val drawerNoWorkspace = "No workspace"
+    override val drawerNoWorkspaceGit = "Open a thread with a project directory to inspect Git status and diffs."
+    override val drawerNoWorkspaceFile = "Open a thread with a workspace folder to preview project files."
+    override val drawerNotGit = "This directory is not a Git repository."
+    override val drawerGitClean = "Working tree is clean."
+    override val drawerBinaryDiff = "Binary file — diff preview unavailable."
+    override val drawerNoDiff = "No diff content returned."
+    override val drawerDiffTruncated = "Diff was truncated by the host size limit."
+    override val drawerFilePlaceholder = "Relative file path (e.g. Cargo.toml)"
+    override val drawerFileEmpty = "Enter a relative path above or click a file reference in the timeline."
+    override val drawerTruncated = "Truncated"
+    override val drawerCopiedFile = "Copied file content"
+    override val drawerPdfHint = "PDF preview is streamed directly from the remote host."
+    override val drawerDownloadPdf = "Download PDF"
+    override val drawerIsDir = "This path is a directory on the remote host."
+    override val drawerNoThread = "No open thread"
+    override val drawerNoThreadRaw = "Open a thread to inspect its exact wire traffic with the native agent."
+    override val drawerRawFilter = "Filter wire log…"
+    override val drawerRawAll = "All"
+    override val drawerRawCopyAll = "Copy all"
+    override val drawerRawCopiedAll = "Copied wire log"
+    override val drawerRawCopiedEntry = "Copied entry"
+    override val drawerCopyPathTooltip = "Copy file path"
+    override val drawerMentionFileTooltip = "Mention in composer"
+    override val drawerPreviewFileTooltip = "Preview file"
+    override val drawerCopiedPath = "Copied path"
+    override val drawerLoadingRaw = "Loading raw wire log…"
+    override val drawerRawEmpty = "No wire log recorded for this session (not yet attached in Verre)."
+    override val sideTitle = "Side question"
+    override val sidePlaceholder = "Ask without adding to the conversation…"
+    override val sideAsk = "Ask"
+    override val sideClear = "Clear"
+    override val sideEmpty = "Answers use the context of this conversation and stay out of it."
+    override val sideSeparate = "Each side question starts separately and does not see earlier side answers."
+    override val sideCommand = "Ask a side question without interrupting"
+    override val sideTextOnly = "Side questions accept text only."
+    override val sideUnsupported = "This agent does not support side questions on this session."
+    override val settingsTitle = "Settings"
+    override val settingsAppearance = "Appearance"
+    override val settingsThemeSystem = "System"
+    override val settingsThemeLight = "Light"
+    override val settingsThemeDark = "Dark"
+    override val settingsLanguage = "Language"
+    override val settingsLangSystem = "Follow system"
+    override val settingsNotificationsSection = "Notifications & Background"
+    override val settingsBgMonitorToggle = "Background monitor (stay connected for approval & completion alerts)"
+    override val settingsConnectedHost = "Connected Remote Host"
+    override val settingsRevokeSelf = "Revoke this device on host"
+    override val settingsHostProjects = "Host Projects"
+    override val settingsProjectPathPlaceholder = "Absolute folder path on remote host"
+    override val settingsManageHostHint = "Adding host directories requires an HTTPS Host Management pairing code. Manually added empty projects can still be removed."
+    override val itemForkFromHere = "Fork from here"
+    override val threadFork = "Fork thread"
+    override val threadForked = "Forked conversation"
+    override val threadDetachBackgroundTitle = "Background work is still running"
+    override val threadDetachBackgroundBody = "Releasing the session may interrupt active background tasks. Release and continue?"
+    override val historyRollback = "Edit from here"
+    override val historyRewindFiles = "Rewind files to this point"
+    override val historyRollbackTitle = "Edit from this message?"
+    override val historyRollbackBody = "Removes this message and later turns. File edits stay on disk."
+    override val historyRollbackConfirm = "Edit"
+    override val historyReleaseAndEdit = "Release and edit"
+    override val historyEditInBranch = "Edit in new branch"
+    override val historyEditInBranchTitle = "Edit in a new branch?"
+    override val historyEditInBranchBody = "Starts a new branch before this message. Original chat and files stay as is."
+    override val historyEditInBranchConfirm = "Branch & edit"
+    override val historyEditInNewChat = "Edit in new chat"
+    override val historyEditInNewChatTitle = "Edit in a new chat?"
+    override val historyEditInNewChatBody = "Opens a new chat with this message. Original chat stays as is."
+    override val historyEditInNewChatConfirm = "New chat"
+    override val historyImagesNotRestored = "Some images could not be restored. Add them again."
+    override val historyRewindTitle = "Rewind files?"
+    override val historyRewindBody = "Tracked files return to how they were before this message. The conversation is kept."
+    override val historyChecking = "Checking checkpoint…"
+    override val historyRewindUnavailable = "No file checkpoint is available for this message."
+    override val historyRewindNoFiles = "No files would change."
+    override val historyRewindConfirm = "Rewind files"
+    override val historyRewound = "Files rewound"
+    override val findPlaceholder = "Find in thread"
+    override val findPrevious = "Previous match"
+    override val findNext = "Next match"
+    override val findClose = "Close find"
+    override val findNoResults = "No results"
+    override val threadOpenParent = "Open parent session"
+    override val threadCopyResume = "Copy resume command"
+    override val threadCopiedResume = "Copied resume command"
+    override val threadCopyMarkdown = "Copy as Markdown"
+    override val threadCopiedMarkdown = "Copied conversation as Markdown"
+    override val threadExportMarkdown = "Share / Export Markdown"
+    override val threadCopyId = "Copy session id"
+    override val threadCopiedId = "Copied session ID"
+    override val threadMarkUnread = "Mark unread"
+    override val threadMarkRead = "Mark read"
+    override val threadResumeSession = "Resume session"
+    override val threadResumingSession = "Resuming session…"
+    override val threadSessionResumed = "Session resumed on remote host"
+    override val threadDelete = "Delete…"
+    override val threadDeleteTitle = "Delete this conversation for good?"
+    override val threadDeleteConfirm = "Delete"
+    override val threadDeleted = "Conversation deleted"
+    override val folderTitle = "Select folder"
+    override val folderChoose = "Select folder"
+    override val folderUp = "Up"
+    override val folderDrives = "Host path or drives"
+    override val folderEmpty = "Empty folder"
+}
 
-val LocalVerreStrings = staticCompositionLocalOf { ZhVerreStrings }
+val LocalVerreStrings = staticCompositionLocalOf<VerreStrings> { ZhVerreStrings }
 
 object VerreL10n {
     val strings: VerreStrings
