@@ -63,7 +63,13 @@ data class VerreStrings(
     val sidebarPinProject: String,
     val sidebarUnpinProject: String,
     val sidebarArchiveAllProject: String,
+    val sidebarRemoveProject: String,
+    val sidebarRemoveProjectTitle: String,
+    val sidebarRemoveProjectAddedBody: String,
+    val sidebarRemoveProjectHideBody: String,
+    val sidebarRemoveProjectConfirm: String,
     val sidebarAddProject: String,
+    val usageCurrentModelBadge: String,
     // Header
     val headerNewConversation: String,
     val headerManageHosts: String,
@@ -357,6 +363,7 @@ data class VerreStrings(
         if (isZh) "还会永久删除 $count 个关联的后台子会话，并清除它们的草稿。"
         else "This also permanently deletes linked background sub-sessions ($count) and clears their drafts."
     fun projectAddedToast(name: String) = if (isZh) "已添加项目 $name" else "Added project $name"
+    fun projectRemovedToast(name: String) = if (isZh) "已移除项目 $name" else "Removed project $name"
 }
 
 val ZhVerreStrings = VerreStrings(
@@ -409,7 +416,13 @@ val ZhVerreStrings = VerreStrings(
     sidebarPinProject = "置顶项目",
     sidebarUnpinProject = "取消置顶项目",
     sidebarArchiveAllProject = "归档此项目全部会话",
+    sidebarRemoveProject = "删除项目",
+    sidebarRemoveProjectTitle = "从首页移除此项目？",
+    sidebarRemoveProjectAddedBody = "将从 Verre 项目列表移除该文件夹，不会删除远程主机磁盘上的任何文件。",
+    sidebarRemoveProjectHideBody = "将从首页项目列表中移除（隐藏）此项目及其会话入口，本地磁盘文件不受影响。",
+    sidebarRemoveProjectConfirm = "移除项目",
     sidebarAddProject = "添加项目",
+    usageCurrentModelBadge = "当前模型",
     headerNewConversation = "新建对话",
     headerManageHosts = "管理主机",
     headerRename = "重命名",
@@ -668,7 +681,13 @@ val EnVerreStrings = VerreStrings(
     sidebarPinProject = "Pin project",
     sidebarUnpinProject = "Unpin project",
     sidebarArchiveAllProject = "Archive all conversations",
+    sidebarRemoveProject = "Remove project",
+    sidebarRemoveProjectTitle = "Remove this project from home?",
+    sidebarRemoveProjectAddedBody = "Removes this folder from Verre's project list. Files on the remote host are not deleted.",
+    sidebarRemoveProjectHideBody = "Hides this project and its sessions from the home list. Files on disk remain untouched.",
+    sidebarRemoveProjectConfirm = "Remove",
     sidebarAddProject = "Add project",
+    usageCurrentModelBadge = "Current",
     headerNewConversation = "New conversation",
     headerManageHosts = "Manage hosts",
     headerRename = "Rename",

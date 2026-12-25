@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import dev.verre.mobile.data.VerreSessionManager
 import dev.verre.mobile.ffi.FfiException
 import dev.verre.mobile.ffi.FfiMessageEditAction
+import dev.verre.mobile.ffi.FfiProject
 import dev.verre.mobile.ffi.FfiRewindFilesResult
 import dev.verre.mobile.ffi.FfiThreadSummary
 import dev.verre.mobile.ui.components.VerreAlert
@@ -373,6 +374,70 @@ fun DeleteThreadDialog(
                     loading = deleting,
                 )
             }
+        }
+    }
+}
+
+@Composable
+fun RemoveProjectDialog(
+    project: FfiProject,
+    sessionManager: VerreSessionManager,
+    onRemoved: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val c = VerrePalette.colors
+    val s = VerreL10n.strings
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    val canDirectRemove = project.added && project.rootThreadCount == 0u
+    val body = if (canDirectRemove) s.sidebarRemoveProjectAddedBody else s.sidebarRemoveProjectHideBody
+
+    VerreDialog(
+        title = s.sidebarRemoveProjectTitle,
+        onDismiss = { if (!busy) onDismiss() },
+        maxWidth = 460.dp,
+    ) {
+        Text("“${project.name}”", style = VerreType.bodyMedium, color = c.foreground)
+        Text(
+            text = project.path,
+            style = VerreType.monoSm,
+            color = c.mutedForeground,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(body, style = VerreType.sm, color = c.mutedForeground)
+        error?.let { VerreAlert(text = it, tone = VerreAlertTone.Danger) }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            VerreButton(
+                text = s.actionCancel,
+                onClick = onDismiss,
+                variant = VerreButtonVariant.Ghost,
+                enabled = !busy,
+            )
+            Spacer(Modifier.size(8.dp))
+            VerreButton(
+                text = s.sidebarRemoveProjectConfirm,
+                onClick = {
+                    busy = true
+                    error = null
+                    scope.launch {
+                        val res = sessionManager.removeOrHideProject(project)
+                        busy = false
+                        res.onSuccess {
+                            onRemoved()
+                            onDismiss()
+                        }.onFailure { err ->
+                            error = err.message ?: "Remove project failed"
+                        }
+                    }
+                },
+                variant = VerreButtonVariant.Danger,
+                enabled = !busy,
+                loading = busy,
+            )
         }
     }
 }

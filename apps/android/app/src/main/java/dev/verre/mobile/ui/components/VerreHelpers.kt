@@ -349,6 +349,101 @@ fun headlineLimits(limits: List<FfiRateLimit>): List<FfiRateLimit> {
     return keep.map { limits[it] }
 }
 
+private val MODEL_TIER_TOKENS = setOf(
+    "pro", "flash", "lite", "ultra",
+    "opus", "sonnet", "haiku",
+    "spark", "mini",
+)
+
+private fun tokenizeModelText(text: String): List<String> =
+    text.lowercase(Locale.US)
+        .split(Regex("[^a-z0-9]+"))
+        .filter { it.isNotEmpty() }
+
+private fun extractModelFamilies(text: String): Set<String> {
+    val tokens = tokenizeModelText(text)
+    val families = HashSet<String>()
+    for (tok in tokens) {
+        when {
+            tok == "gemini" || tok.startsWith("gemini") -> families.add("gemini")
+            tok == "claude" || tok.startsWith("claude") || tok == "opus" || tok == "sonnet" || tok == "haiku" ->
+                families.add("claude")
+            tok == "gpt" || tok.startsWith("gpt") || tok == "codex" || tok == "openai" ||
+                tok == "o1" || tok == "o3" || tok == "o4" ->
+                families.add("gpt")
+            tok == "deepseek" -> families.add("deepseek")
+            tok == "qwen" -> families.add("qwen")
+            tok == "kimi" || tok == "moonshot" -> families.add("kimi")
+            tok == "glm" || tok == "zhipu" -> families.add("glm")
+            tok == "minimax" -> families.add("minimax")
+            tok == "llama" -> families.add("llama")
+            tok == "mistral" -> families.add("mistral")
+            tok == "grok" -> families.add("grok")
+        }
+    }
+    return families
+}
+
+private fun extractModelTiers(text: String): Set<String> =
+    tokenizeModelText(text).filterTo(HashSet()) { it in MODEL_TIER_TOKENS }
+
+/**
+ * Resolves the active session's model name/value string for filtering composer rate-limit chips.
+ */
+fun resolveActiveModelText(
+    options: List<FfiConfigOption>,
+    selectedOverrides: Map<String, String>?,
+    threadModel: String? = null,
+    items: List<FfiTimelineItem> = emptyList(),
+): String? {
+    val modelOpt = options.firstOrNull { it.category == FfiConfigCategory.MODEL }
+    if (modelOpt != null) {
+        val curVal = selectedOverrides?.get(modelOpt.id) ?: modelOpt.currentValue
+        val choice = modelOpt.choices.firstOrNull { it.value == curVal }
+        val combined = listOfNotNull(choice?.name, curVal.takeIf { it.isNotBlank() }).joinToString(" ").trim()
+        if (combined.isNotEmpty()) return combined
+    }
+    if (!threadModel.isNullOrBlank()) return threadModel
+    return items.asReversed().firstNotNullOfOrNull { (it.kind as? FfiItemKind.TurnEnd)?.run?.model?.takeIf { m -> m.isNotBlank() } }
+}
+
+/**
+ * Filters rate-limit buckets to those relevant to the active session's model family (e.g. Gemini),
+ * falling back to all limits when limits are model-agnostic or no bucket matches.
+ */
+fun filterLimitsForModel(
+    limits: List<FfiRateLimit>,
+    activeModel: String?,
+): List<FfiRateLimit> {
+    if (limits.size <= 1 || activeModel.isNullOrBlank()) return limits
+    val activeFamilies = extractModelFamilies(activeModel)
+    val activeTiers = extractModelTiers(activeModel)
+    if (activeFamilies.isEmpty() && activeTiers.isEmpty()) return limits
+
+    val annotated = limits.map { rl ->
+        val hay = "${rl.label} ${rl.detail.orEmpty()}"
+        Triple(rl, extractModelFamilies(hay), extractModelTiers(hay))
+    }
+    val hasModelTagged = annotated.any { (_, fams, tiers) -> fams.isNotEmpty() || tiers.isNotEmpty() }
+    if (!hasModelTagged) return limits
+
+    val familyMatched = annotated.filter { (_, fams, tiers) ->
+        when {
+            fams.isNotEmpty() -> fams.any { it in activeFamilies }
+            tiers.isNotEmpty() -> tiers.any { it in activeTiers }
+            else -> true
+        }
+    }
+    if (familyMatched.isEmpty()) return limits
+
+    val refined = if (activeTiers.isNotEmpty() && familyMatched.any { (_, _, tiers) -> tiers.any { it in activeTiers } }) {
+        familyMatched.filter { (_, _, tiers) -> tiers.isEmpty() || tiers.any { it in activeTiers } }
+    } else {
+        familyMatched
+    }
+    return refined.map { it.first }.ifEmpty { limits }
+}
+
 private data class ShortParts(val window: String, val group: String?, val short: String)
 
 private fun parseWordOrNumber(s: String): Int? = when (s) {

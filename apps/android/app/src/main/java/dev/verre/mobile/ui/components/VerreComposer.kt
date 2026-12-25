@@ -51,8 +51,6 @@ import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -139,6 +137,7 @@ fun VerreComposer(
     queue: List<FfiQueuedMessage>,
     usage: FfiThreadUsage?,
     timelineItems: List<FfiTimelineItem> = emptyList(),
+    threadModel: String? = null,
     rateLimits: List<FfiRateLimit>,
     hasCwd: Boolean,
     voiceReady: Boolean,
@@ -298,9 +297,11 @@ fun VerreComposer(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(max = 220.dp)
                         .clip(shape)
                         .background(c.surface)
                         .border(1.dp, c.border, shape)
+                        .verticalScroll(rememberScrollState())
                         .padding(6.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
@@ -308,15 +309,16 @@ fun VerreComposer(
                         text = s.composerCommandsHeader,
                         style = VerreType.xs,
                         color = c.mutedForeground,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                     for (cmd in slashMatches) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 42.dp)
                                 .clip(RoundedCornerShape(VerreRadius.sm))
                                 .clickable { onDraftChange("/${cmd.name} ") }
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
@@ -350,9 +352,11 @@ fun VerreComposer(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .heightIn(max = 220.dp)
                             .clip(shape)
                             .background(c.surface)
                             .border(1.dp, c.border, shape)
+                            .verticalScroll(rememberScrollState())
                             .padding(8.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
@@ -378,13 +382,14 @@ fun VerreComposer(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 40.dp)
                                     .clip(RoundedCornerShape(VerreRadius.sm))
                                     .clickable { onPickAgentMention(t) }
-                                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                                    .padding(horizontal = 8.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Icon(Icons.Outlined.AutoAwesome, null, tint = c.mutedForeground, modifier = Modifier.size(14.dp))
+                                Icon(Icons.Outlined.AutoAwesome, null, tint = c.mutedForeground, modifier = Modifier.size(15.dp))
                                 Text(
                                     text = "${t.name} — ${t.insert}",
                                     style = VerreType.sm,
@@ -398,9 +403,10 @@ fun VerreComposer(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .heightIn(min = 40.dp)
                                     .clip(RoundedCornerShape(VerreRadius.sm))
                                     .clickable { onPickFileSuggestion(path) }
-                                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                                    .padding(horizontal = 8.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
@@ -667,15 +673,18 @@ fun VerreComposer(
                 }
             }
 
-            // Bottom footer strip: left ProjectPicker (on New Thread) + right Context size & Rate-limits popovers
+            // Bottom footer strip: left ProjectPicker (on New Thread) + right Context size & model-filtered Rate-limits sheets
             val ctxStats = remember(usage, timelineItems) { contextMeterStats(usage, timelineItems) }
+            val activeModelText = remember(options, selectedOverrides, threadModel, timelineItems) {
+                resolveActiveModelText(options, selectedOverrides, threadModel, timelineItems)
+            }
             if (newThread != null || ctxStats != null || rateLimits.isNotEmpty()) {
                 FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                        .padding(horizontal = 2.dp, vertical = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     if (newThread != null) {
                         ProjectPickerTrigger(
@@ -697,6 +706,7 @@ fun VerreComposer(
                         if (rateLimits.isNotEmpty()) {
                             RateLimitsChip(
                                 rateLimits = rateLimits,
+                                activeModelText = activeModelText,
                                 agent = agent,
                                 usage = usage,
                             )
@@ -723,7 +733,7 @@ private fun ContextMeterChip(
     val (ringColor, valColor) = when {
         percent != null && percent >= 90 -> c.danger to c.danger
         percent != null && percent >= 80 -> c.warning to c.warningFg
-        else -> c.mutedForeground to c.foreground.copy(alpha = 0.84f)
+        else -> c.mutedForeground to c.foreground.copy(alpha = 0.86f)
     }
     val inlineValue = remember(stats) {
         val usedFmt = stats.usedTokens?.let(::formatTokens)
@@ -736,87 +746,127 @@ private fun ContextMeterChip(
         }
     }
 
-    Box {
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(VerreRadius.sm))
-                .clickable { open = true }
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Canvas(modifier = Modifier.size(14.dp)) {
-                val sw = 2.1.dp.toPx()
-                val inset = sw / 2f
-                val arcSize = Size(size.width - sw, size.height - sw)
+    Row(
+        modifier = Modifier
+            .heightIn(min = 30.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(c.muted.copy(alpha = 0.55f))
+            .clickable { open = true }
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Canvas(modifier = Modifier.size(14.dp)) {
+            val sw = 2.1.dp.toPx()
+            val inset = sw / 2f
+            val arcSize = Size(size.width - sw, size.height - sw)
+            drawArc(
+                color = trackRing,
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = sw),
+            )
+            if (ratio > 0f) {
                 drawArc(
-                    color = trackRing,
-                    startAngle = 0f,
-                    sweepAngle = 360f,
+                    color = ringColor,
+                    startAngle = -90f,
+                    sweepAngle = ratio * 360f,
                     useCenter = false,
                     topLeft = Offset(inset, inset),
                     size = arcSize,
-                    style = Stroke(width = sw),
+                    style = Stroke(width = sw, cap = StrokeCap.Round),
                 )
-                if (ratio > 0f) {
-                    drawArc(
-                        color = ringColor,
-                        startAngle = -90f,
-                        sweepAngle = ratio * 360f,
-                        useCenter = false,
-                        topLeft = Offset(inset, inset),
-                        size = arcSize,
-                        style = Stroke(width = sw, cap = StrokeCap.Round),
-                    )
-                }
-            }
-            Text(s.composerContextShort, style = VerreType.xs, color = c.mutedForeground)
-            if (inlineValue.isNotEmpty()) {
-                Text(inlineValue, style = VerreType.xs.tabular, color = valColor)
             }
         }
+        Text(s.composerContextShort, style = VerreType.xs, color = c.mutedForeground)
+        if (inlineValue.isNotEmpty()) {
+            Text(inlineValue, style = VerreType.xs.tabular, color = valColor)
+        }
+    }
 
-        DropdownMenu(
-            expanded = open,
-            onDismissRequest = { open = false },
-            containerColor = c.surface,
+    if (open) {
+        val heading = when {
+            percent != null -> s.composerContextUsed(percent)
+            stats.usedTokens != null -> s.composerContextTokensOnly(formatTokens(stats.usedTokens))
+            else -> s.composerContextShort
+        }
+        VerreBottomSheet(
+            title = s.composerContextShort,
+            subtitle = heading,
+            onDismiss = { open = false },
         ) {
             Column(
                 modifier = Modifier
-                    .widthIn(min = 210.dp, max = 280.dp)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                val heading = when {
-                    percent != null -> s.composerContextUsed(percent)
-                    stats.usedTokens != null -> s.composerContextTokensOnly(formatTokens(stats.usedTokens))
-                    else -> s.composerContextShort
+                if (percent != null) {
+                    Canvas(modifier = Modifier.fillMaxWidth().height(8.dp)) {
+                        val barH = 6.dp.toPx()
+                        val y = (size.height - barH) / 2f
+                        drawRoundRect(
+                            color = c.rateTrackBg,
+                            topLeft = Offset(0f, y),
+                            size = Size(size.width, barH),
+                            cornerRadius = CornerRadius(barH / 2f, barH / 2f),
+                        )
+                        if (ratio > 0f) {
+                            val fw = (size.width * ratio).coerceAtLeast(6.dp.toPx())
+                            drawRoundRect(
+                                color = ringColor,
+                                topLeft = Offset(0f, y),
+                                size = Size(fw, barH),
+                                cornerRadius = CornerRadius(barH / 2f, barH / 2f),
+                            )
+                        }
+                    }
                 }
-                Text(
-                    text = heading,
-                    style = VerreType.smMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = valColor,
-                )
                 if (stats.usedTokens != null && stats.windowTokens != null) {
-                    Text(
-                        text = s.composerContextTokens(
-                            formatTokens(stats.usedTokens),
-                            formatTokens(stats.windowTokens),
-                        ),
-                        style = VerreType.monoSm.tabular,
-                        color = c.mutedForeground,
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(c.muted)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(s.composerContextShort, style = VerreType.sm, color = c.mutedForeground)
+                        Text(
+                            text = s.composerContextTokens(
+                                formatTokens(stats.usedTokens),
+                                formatTokens(stats.windowTokens),
+                            ),
+                            style = VerreType.monoSm.tabular.copy(fontWeight = FontWeight.Medium),
+                            color = c.foreground,
+                        )
+                    }
                 }
                 val last = usage?.lastTurn
                 if (last != null && (last.input != null || last.output != null)) {
-                    Text(
-                        text = s.itemTurnTokens(
-                            formatTokens(last.input ?: 0UL),
-                            formatTokens(last.output ?: 0UL),
-                        ),
-                        style = VerreType.xs.tabular,
-                        color = c.mutedForeground,
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(c.muted)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Turn", style = VerreType.sm, color = c.mutedForeground)
+                        Text(
+                            text = s.itemTurnTokens(
+                                formatTokens(last.input ?: 0UL),
+                                formatTokens(last.output ?: 0UL),
+                            ),
+                            style = VerreType.monoSm.tabular,
+                            color = c.foreground,
+                        )
+                    }
                 }
             }
         }
@@ -826,6 +876,7 @@ private fun ContextMeterChip(
 @Composable
 private fun RateLimitsChip(
     rateLimits: List<FfiRateLimit>,
+    activeModelText: String?,
     agent: FfiAgentInfo?,
     usage: FfiThreadUsage?,
 ) {
@@ -833,7 +884,13 @@ private fun RateLimitsChip(
     val s = VerreL10n.strings
     var open by remember { mutableStateOf(false) }
 
-    val shownLimits = remember(rateLimits) { headlineLimits(rateLimits) }
+    val modelFiltered = remember(rateLimits, activeModelText) {
+        filterLimitsForModel(rateLimits, activeModelText)
+    }
+    val modelFilteredLabels = remember(modelFiltered, rateLimits) {
+        if (modelFiltered.size < rateLimits.size) modelFiltered.mapTo(HashSet()) { it.label } else emptySet()
+    }
+    val shownLimits = remember(modelFiltered) { headlineLimits(modelFiltered) }
     val allLabels = remember(rateLimits) { rateLimits.map { it.label } }
     val hiddenCount = (rateLimits.size - shownLimits.size).coerceAtLeast(0)
 
@@ -843,185 +900,180 @@ private fun RateLimitsChip(
     val sourceLabel = if (external) agent?.rateLimitsSource else null
     val providerLabel = if (!external) agent?.provider else null
 
-    Box {
-        Row(
-            modifier = Modifier
-                .clip(RoundedCornerShape(VerreRadius.sm))
-                .clickable { open = true }
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            for (rl in shownLimits) {
-                val used = rl.usedPercent.coerceIn(0.0, 100.0)
-                val remaining = (100.0 - used).coerceIn(0.0, 100.0).roundToInt()
-                val shortLabel = shortLimitLabel(rl.label, allLabels)
-                val (fill, valColor) = when {
-                    used >= 100.0 -> c.danger to c.danger
-                    used >= 80.0 -> c.warning to c.warningFg
-                    else -> c.rateFillFg to c.foreground.copy(alpha = 0.84f)
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Text(shortLabel, style = VerreType.xs, color = c.mutedForeground)
-                    Canvas(modifier = Modifier.width(22.dp).height(6.dp)) {
-                        val barH = 3.5.dp.toPx()
-                        val y = (size.height - barH) / 2f
+    Row(
+        modifier = Modifier
+            .heightIn(min = 30.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(c.muted.copy(alpha = 0.55f))
+            .clickable { open = true }
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        for (rl in shownLimits) {
+            val used = rl.usedPercent.coerceIn(0.0, 100.0)
+            val remaining = (100.0 - used).coerceIn(0.0, 100.0).roundToInt()
+            val shortLabel = shortLimitLabel(rl.label, allLabels)
+            val (fill, valColor) = when {
+                used >= 100.0 -> c.danger to c.danger
+                used >= 80.0 -> c.warning to c.warningFg
+                else -> c.rateFillFg to c.foreground.copy(alpha = 0.86f)
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Text(shortLabel, style = VerreType.xs, color = c.mutedForeground)
+                Canvas(modifier = Modifier.width(22.dp).height(6.dp)) {
+                    val barH = 3.5.dp.toPx()
+                    val y = (size.height - barH) / 2f
+                    drawRoundRect(
+                        color = c.rateTrackBg,
+                        topLeft = Offset(0f, y),
+                        size = Size(size.width, barH),
+                        cornerRadius = CornerRadius(barH / 2f, barH / 2f),
+                    )
+                    if (remaining > 0) {
+                        val fw = (size.width * (remaining / 100f)).coerceAtLeast(3.dp.toPx())
                         drawRoundRect(
-                            color = c.rateTrackBg,
+                            color = fill,
                             topLeft = Offset(0f, y),
-                            size = Size(size.width, barH),
+                            size = Size(fw, barH),
                             cornerRadius = CornerRadius(barH / 2f, barH / 2f),
                         )
-                        if (remaining > 0) {
-                            val fw = (size.width * (remaining / 100f)).coerceAtLeast(3.dp.toPx())
-                            drawRoundRect(
-                                color = fill,
-                                topLeft = Offset(0f, y),
-                                size = Size(fw, barH),
-                                cornerRadius = CornerRadius(barH / 2f, barH / 2f),
-                            )
-                        }
                     }
-                    Text("$remaining%", style = VerreType.xs.tabular, color = valColor)
                 }
-            }
-            if (hiddenCount > 0) {
-                Text(
-                    text = "+$hiddenCount",
-                    style = VerreType.xs.tabular,
-                    color = c.mutedForeground,
-                )
+                Text("$remaining%", style = VerreType.xs.tabular, color = valColor)
             }
         }
+        if (hiddenCount > 0) {
+            Text(
+                text = "+$hiddenCount",
+                style = VerreType.xs.tabular,
+                color = c.mutedForeground,
+            )
+        }
+        Icon(
+            imageVector = Icons.Rounded.KeyboardArrowDown,
+            contentDescription = null,
+            tint = c.mutedForeground.copy(alpha = 0.7f),
+            modifier = Modifier.size(13.dp),
+        )
+    }
 
-        DropdownMenu(
-            expanded = open,
-            onDismissRequest = { open = false },
-            containerColor = c.surface,
+    if (open) {
+        val nowMs = remember(open, rateLimits) { System.currentTimeMillis() }
+        val ageText = formatSnapshotAge(updatedAt, nowMs, s)
+        val subtitle = listOfNotNull(
+            sourceLabel?.takeIf { it.isNotBlank() },
+            ageText,
+            if (sourceLabel.isNullOrBlank() && !providerLabel.isNullOrBlank()) s.usageRoutedVia(providerLabel) else null,
+        ).joinToString(" · ").takeIf { it.isNotBlank() }
+
+        VerreBottomSheet(
+            title = s.usageLimitsTitle,
+            subtitle = subtitle,
+            trailing = { VerreBadge(text = rateLimits.size.toString()) },
+            onDismiss = { open = false },
         ) {
-            val nowMs = remember(open, rateLimits) { System.currentTimeMillis() }
             Column(
                 modifier = Modifier
-                    .widthIn(min = 280.dp, max = 350.dp)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = s.usageLimitsTitle,
-                        style = VerreType.smMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = c.foreground,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = rateLimits.size.toString(),
-                        style = VerreType.xs.tabular,
-                        color = c.mutedForeground,
-                    )
-                }
-                HorizontalDivider(color = c.border)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 300.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    for (rl in rateLimits) {
-                        val used = rl.usedPercent.coerceIn(0.0, 100.0)
-                        val usedInt = used.roundToInt()
-                        val remaining = (100.0 - used).coerceIn(0.0, 100.0).roundToInt()
-                        val (fill, valColor) = when {
-                            used >= 100.0 -> c.danger to c.danger
-                            used >= 80.0 -> c.warning to c.warningFg
-                            else -> c.rateFillFg to c.foreground.copy(alpha = 0.88f)
+                for (rl in rateLimits) {
+                    val used = rl.usedPercent.coerceIn(0.0, 100.0)
+                    val usedInt = used.roundToInt()
+                    val remaining = (100.0 - used).coerceIn(0.0, 100.0).roundToInt()
+                    val (fill, valColor) = when {
+                        used >= 100.0 -> c.danger to c.danger
+                        used >= 80.0 -> c.warning to c.warningFg
+                        else -> c.rateFillFg to c.foreground.copy(alpha = 0.9f)
+                    }
+                    val resetText = formatRateLimitReset(rl.resetsAt, nowMs, s)
+                    val isCurrentModel = rl.label in modelFilteredLabels
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (isCurrentModel) c.muted else c.muted.copy(alpha = 0.55f))
+                            .then(
+                                if (isCurrentModel) Modifier.border(1.dp, c.accent.copy(alpha = 0.32f), RoundedCornerShape(12.dp))
+                                else Modifier
+                            )
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = rl.label,
+                                style = VerreType.bodyMedium,
+                                color = c.foreground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (isCurrentModel) {
+                                VerreBadge(text = s.usageCurrentModelBadge, tone = VerreBadgeTone.Primary)
+                            }
+                            Text(
+                                text = s.usageRemaining(remaining),
+                                style = VerreType.smMedium.tabular,
+                                color = valColor,
+                            )
                         }
-                        val resetText = formatRateLimitReset(rl.resetsAt, nowMs, s)
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = rl.label,
-                                    style = VerreType.sm,
-                                    color = c.foreground,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Canvas(modifier = Modifier.width(44.dp).height(6.dp)) {
-                                    val barH = 3.5.dp.toPx()
-                                    val y = (size.height - barH) / 2f
-                                    drawRoundRect(
-                                        color = c.rateTrackBg,
-                                        topLeft = Offset(0f, y),
-                                        size = Size(size.width, barH),
-                                        cornerRadius = CornerRadius(barH / 2f, barH / 2f),
-                                    )
-                                    if (remaining > 0) {
-                                        val fw = (size.width * (remaining / 100f)).coerceAtLeast(3.dp.toPx())
-                                        drawRoundRect(
-                                            color = fill,
-                                            topLeft = Offset(0f, y),
-                                            size = Size(fw, barH),
-                                            cornerRadius = CornerRadius(barH / 2f, barH / 2f),
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = s.usageRemaining(remaining),
-                                    style = VerreType.xs.tabular.copy(fontWeight = FontWeight.Medium),
-                                    color = valColor,
+                        Canvas(modifier = Modifier.fillMaxWidth().height(6.dp)) {
+                            val barH = 4.5.dp.toPx()
+                            val y = (size.height - barH) / 2f
+                            drawRoundRect(
+                                color = c.rateTrackBg,
+                                topLeft = Offset(0f, y),
+                                size = Size(size.width, barH),
+                                cornerRadius = CornerRadius(barH / 2f, barH / 2f),
+                            )
+                            if (remaining > 0) {
+                                val fw = (size.width * (remaining / 100f)).coerceAtLeast(4.dp.toPx())
+                                drawRoundRect(
+                                    color = fill,
+                                    topLeft = Offset(0f, y),
+                                    size = Size(fw, barH),
+                                    cornerRadius = CornerRadius(barH / 2f, barH / 2f),
                                 )
                             }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = s.usageUsed(usedInt),
+                                style = VerreType.xs.tabular,
+                                color = c.mutedForeground,
+                            )
+                            if (resetText != null) {
                                 Text(
-                                    text = s.usageUsed(usedInt),
+                                    text = resetText,
                                     style = VerreType.xs.tabular,
                                     color = c.mutedForeground,
                                 )
-                                if (resetText != null) {
-                                    Text(
-                                        text = resetText,
-                                        style = VerreType.xs.tabular,
-                                        color = c.mutedForeground,
-                                    )
-                                }
-                            }
-                            rl.detail?.takeIf { it.isNotBlank() }?.let { detail ->
-                                Text(
-                                    text = detail,
-                                    style = VerreType.xs,
-                                    color = c.mutedForeground.copy(alpha = 0.85f),
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
                             }
                         }
-                    }
-                }
-                val ageText = formatSnapshotAge(updatedAt, nowMs, s)
-                val metaLines = listOfNotNull(
-                    sourceLabel?.takeIf { it.isNotBlank() },
-                    ageText,
-                    if (sourceLabel.isNullOrBlank() && !providerLabel.isNullOrBlank()) s.usageRoutedVia(providerLabel) else null,
-                )
-                if (metaLines.isNotEmpty()) {
-                    HorizontalDivider(color = c.border)
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        for (line in metaLines) {
-                            Text(line, style = VerreType.xs, color = c.mutedForeground)
+                        rl.detail?.takeIf { it.isNotBlank() }?.let { detail ->
+                            Text(
+                                text = detail,
+                                style = VerreType.xs,
+                                color = c.mutedForeground.copy(alpha = 0.85f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
@@ -1048,104 +1100,96 @@ private fun OptionPickerTrigger(
     val label = current?.label ?: option.name
     val textColor = when {
         danger -> c.foreground
-        current != null -> c.foreground.copy(alpha = 0.86f)
+        current != null -> c.foreground.copy(alpha = 0.88f)
         else -> c.mutedForeground
     }
     val iconColor = if (danger) c.warningFg else c.mutedForeground
     val safeDefault = choices.firstOrNull { !it.danger }?.choice?.value
 
-    Box {
-        Row(
-            modifier = Modifier
-                .heightIn(min = 34.dp)
-                .clip(RoundedCornerShape(VerreRadius.md))
-                .clickable { open = true }
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            if (danger) {
-                VerreShieldOffIcon(size = 15.dp, tint = iconColor)
-            } else {
-                when (option.category) {
-                    FfiConfigCategory.MODEL -> Unit
-                    FfiConfigCategory.THOUGHT_LEVEL -> VerreBrainIcon(size = 15.dp, tint = iconColor)
-                    FfiConfigCategory.MODE -> Icon(Icons.Outlined.Shield, null, tint = iconColor, modifier = Modifier.size(14.dp))
-                    FfiConfigCategory.OTHER -> Icon(Icons.Outlined.Settings, null, tint = iconColor, modifier = Modifier.size(14.dp))
-                }
+    Row(
+        modifier = Modifier
+            .heightIn(min = 34.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (danger) c.warningBg else c.muted.copy(alpha = 0.55f))
+            .then(
+                if (danger) Modifier.border(1.dp, c.warningBorder, RoundedCornerShape(10.dp))
+                else Modifier
+            )
+            .clickable { open = true }
+            .padding(horizontal = 9.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (danger) {
+            VerreShieldOffIcon(size = 15.dp, tint = iconColor)
+        } else {
+            when (option.category) {
+                FfiConfigCategory.MODEL -> Unit
+                FfiConfigCategory.THOUGHT_LEVEL -> VerreBrainIcon(size = 15.dp, tint = iconColor)
+                FfiConfigCategory.MODE -> Icon(Icons.Outlined.Shield, null, tint = iconColor, modifier = Modifier.size(14.dp))
+                FfiConfigCategory.OTHER -> Icon(Icons.Outlined.Settings, null, tint = iconColor, modifier = Modifier.size(14.dp))
             }
-            Text(
-                text = label,
-                style = VerreType.smMedium,
-                color = textColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 150.dp),
-            )
-            Icon(
-                imageVector = Icons.Rounded.KeyboardArrowDown,
-                contentDescription = null,
-                tint = if (danger) c.warningFg else c.mutedForeground.copy(alpha = 0.7f),
-                modifier = Modifier.size(14.dp),
-            )
         }
+        Text(
+            text = label,
+            style = VerreType.smMedium,
+            color = textColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 148.dp),
+        )
+        Icon(
+            imageVector = Icons.Rounded.KeyboardArrowDown,
+            contentDescription = null,
+            tint = if (danger) c.warningFg else c.mutedForeground.copy(alpha = 0.7f),
+            modifier = Modifier.size(14.dp),
+        )
+    }
 
-        DropdownMenu(
-            expanded = open,
-            onDismissRequest = { open = false },
-            containerColor = c.surface,
+    if (open) {
+        VerreBottomSheet(
+            title = option.name,
+            subtitle = option.description?.takeIf { it.isNotBlank() },
+            onDismiss = { open = false },
         ) {
-            Text(
-                text = option.name,
-                style = VerreType.xs,
-                color = c.mutedForeground,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-            )
-            var lastSection: String? = null
-            for (entry in choices) {
-                if (entry.section.isNotEmpty() && lastSection != entry.section) {
-                    if (lastSection != null) HorizontalDivider(color = c.border)
-                    Text(
-                        text = entry.section,
-                        style = VerreType.xs,
-                        color = c.mutedForeground,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                var lastSection: String? = null
+                for (entry in choices) {
+                    if (entry.section.isNotEmpty() && lastSection != entry.section) {
+                        if (lastSection != null) HorizontalDivider(color = c.border, modifier = Modifier.padding(vertical = 4.dp))
+                        VerreSheetSectionHeader(text = entry.section)
+                        lastSection = entry.section
+                    }
+                    val selected = entry.choice.value == currentVal
+                    VerreSheetActionRow(
+                        title = entry.label,
+                        subtitle = entry.choice.description?.takeIf { it.isNotBlank() },
+                        icon = if (entry.danger) Icons.Outlined.WarningAmber else null,
+                        selected = selected,
+                        danger = entry.danger && !selected,
+                        onClick = {
+                            open = false
+                            onSelect(entry.choice.value)
+                        },
                     )
-                    lastSection = entry.section
                 }
-                val selected = entry.choice.value == currentVal
-                DropdownMenuItem(
-                    text = {
-                        Column {
-                            Text(entry.label, style = if (selected) VerreType.smMedium else VerreType.sm, color = c.foreground)
-                            entry.choice.description?.takeIf { it.isNotBlank() }?.let {
-                                Text(it, style = VerreType.xs, color = c.mutedForeground, maxLines = 2)
-                            }
-                        }
-                    },
-                    leadingIcon = {
-                        when {
-                            selected -> Icon(Icons.Outlined.Check, null, tint = c.accent, modifier = Modifier.size(15.dp))
-                            entry.danger -> Icon(Icons.Outlined.WarningAmber, null, tint = c.warningFg, modifier = Modifier.size(15.dp))
-                            else -> Spacer(Modifier.size(15.dp))
-                        }
-                    },
-                    onClick = {
-                        open = false
-                        onSelect(entry.choice.value)
-                    },
-                )
-            }
-            if (danger && safeDefault != null && safeDefault != currentVal) {
-                HorizontalDivider(color = c.border)
-                DropdownMenuItem(
-                    text = { Text(s.composerResetDefault, style = VerreType.sm, color = c.foreground) },
-                    leadingIcon = { Icon(Icons.Outlined.RestartAlt, null, tint = c.mutedForeground, modifier = Modifier.size(15.dp)) },
-                    onClick = {
-                        open = false
-                        onSelect(safeDefault)
-                    },
-                )
+                if (danger && safeDefault != null && safeDefault != currentVal) {
+                    HorizontalDivider(color = c.border, modifier = Modifier.padding(vertical = 6.dp))
+                    VerreSheetActionRow(
+                        title = s.composerResetDefault,
+                        icon = Icons.Outlined.RestartAlt,
+                        onClick = {
+                            open = false
+                            onSelect(safeDefault)
+                        },
+                    )
+                }
             }
         }
     }
@@ -1161,41 +1205,42 @@ private fun ExtraOptionsMenu(
     val s = VerreL10n.strings
     var open by remember { mutableStateOf(false) }
 
-    Box {
-        VerreIconButton(
-            icon = Icons.Outlined.Settings,
-            contentDescription = s.composerMoreOptions,
-            onClick = { open = true },
-            size = 28.dp,
-            iconSize = 15.dp,
-        )
-        DropdownMenu(
-            expanded = open,
-            onDismissRequest = { open = false },
-            containerColor = c.surface,
+    VerreIconButton(
+        icon = Icons.Outlined.Settings,
+        contentDescription = s.composerMoreOptions,
+        onClick = { open = true },
+        size = 34.dp,
+        iconSize = 16.dp,
+    )
+
+    if (open) {
+        VerreBottomSheet(
+            title = s.composerMoreOptions,
+            onDismiss = { open = false },
         ) {
-            options.forEachIndexed { idx, opt ->
-                if (idx > 0) HorizontalDivider(color = c.border)
-                Text(
-                    text = opt.name,
-                    style = VerreType.xs,
-                    color = c.mutedForeground,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                )
-                val currentVal = selectedOverrides?.get(opt.id) ?: opt.currentValue
-                for (entry in prepareChoices(opt)) {
-                    val selected = entry.choice.value == currentVal
-                    DropdownMenuItem(
-                        text = { Text(entry.label, style = if (selected) VerreType.smMedium else VerreType.sm, color = c.foreground) },
-                        leadingIcon = {
-                            if (selected) Icon(Icons.Outlined.Check, null, tint = c.accent, modifier = Modifier.size(14.dp))
-                            else Spacer(Modifier.size(14.dp))
-                        },
-                        onClick = {
-                            open = false
-                            onSelect(opt.id, entry.choice.value)
-                        },
-                    )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                options.forEachIndexed { idx, opt ->
+                    if (idx > 0) HorizontalDivider(color = c.border, modifier = Modifier.padding(vertical = 4.dp))
+                    VerreSheetSectionHeader(text = opt.name)
+                    val currentVal = selectedOverrides?.get(opt.id) ?: opt.currentValue
+                    for (entry in prepareChoices(opt)) {
+                        val selected = entry.choice.value == currentVal
+                        VerreSheetActionRow(
+                            title = entry.label,
+                            subtitle = entry.choice.description?.takeIf { it.isNotBlank() },
+                            selected = selected,
+                            onClick = {
+                                open = false
+                                onSelect(opt.id, entry.choice.value)
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -1211,80 +1256,81 @@ private fun AgentPickerTrigger(
     val s = VerreL10n.strings
     var open by remember { mutableStateOf(false) }
 
-    Box {
-        Row(
-            modifier = Modifier
-                .heightIn(min = 34.dp)
-                .clip(RoundedCornerShape(VerreRadius.md))
-                .clickable { open = true }
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (current != null) {
-                VerreAgentBadge(agentId = current.id, size = 15.dp)
-            }
-            Text(
-                text = current?.name ?: s.newThreadAgent,
-                style = VerreType.smMedium,
-                color = c.foreground.copy(alpha = 0.88f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Icon(Icons.Rounded.KeyboardArrowDown, null, tint = c.mutedForeground, modifier = Modifier.size(14.dp))
+    Row(
+        modifier = Modifier
+            .heightIn(min = 34.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(c.muted.copy(alpha = 0.55f))
+            .clickable { open = true }
+            .padding(horizontal = 9.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (current != null) {
+            VerreAgentBadge(agentId = current.id, size = 15.dp)
         }
+        Text(
+            text = current?.name ?: s.newThreadAgent,
+            style = VerreType.smMedium,
+            color = c.foreground.copy(alpha = 0.9f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Icon(Icons.Rounded.KeyboardArrowDown, null, tint = c.mutedForeground, modifier = Modifier.size(14.dp))
+    }
 
-        DropdownMenu(
-            expanded = open,
-            onDismissRequest = { open = false },
-            containerColor = c.surface,
+    if (open) {
+        VerreBottomSheet(
+            title = s.newThreadAgent,
+            onDismiss = { open = false },
         ) {
-            if (ctrl.agents.isEmpty()) {
-                DropdownMenuItem(
-                    text = { Text(s.composerNoAgents, style = VerreType.sm, color = c.mutedForeground) },
-                    enabled = false,
-                    onClick = {},
-                )
-            } else {
-                for (ag in ctrl.agents) {
-                    val unavailable = !ag.installed || ag.error != null
-                    val selected = ag.id == ctrl.selectedAgentId
-                    val label = if (!ag.version.isNullOrBlank()) "${ag.name} (${ag.version})" else ag.name
-                    val sub = when {
-                        unavailable -> ag.error
-                        ag.authState == "required" -> s.composerNeedsSignIn
-                        else -> ag.account
-                    }
-                    DropdownMenuItem(
-                        text = {
-                            Column {
-                                Text(label, style = if (selected) VerreType.smMedium else VerreType.sm, color = if (unavailable) c.mutedForeground else c.foreground)
-                                sub?.takeIf { it.isNotBlank() }?.let {
-                                    Text(it, style = VerreType.xs, color = c.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                        },
-                        leadingIcon = { VerreAgentBadge(agentId = ag.id, size = 16.dp) },
-                        trailingIcon = {
-                            if (selected) Icon(Icons.Outlined.Check, null, tint = c.accent, modifier = Modifier.size(15.dp))
-                        },
-                        enabled = !unavailable,
-                        onClick = {
-                            open = false
-                            ctrl.onSelectAgent(ag.id)
-                        },
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (ctrl.agents.isEmpty()) {
+                    Text(
+                        text = s.composerNoAgents,
+                        style = VerreType.sm,
+                        color = c.mutedForeground,
+                        modifier = Modifier.padding(12.dp),
                     )
+                } else {
+                    for (ag in ctrl.agents) {
+                        val unavailable = !ag.installed || ag.error != null
+                        val selected = ag.id == ctrl.selectedAgentId
+                        val label = if (!ag.version.isNullOrBlank()) "${ag.name} (${ag.version})" else ag.name
+                        val sub = when {
+                            unavailable -> ag.error
+                            ag.authState == "required" -> s.composerNeedsSignIn
+                            else -> ag.account
+                        }
+                        VerreSheetActionRow(
+                            title = label,
+                            subtitle = sub,
+                            leading = { VerreAgentBadge(agentId = ag.id, size = 22.dp) },
+                            selected = selected,
+                            enabled = !unavailable,
+                            onClick = {
+                                open = false
+                                ctrl.onSelectAgent(ag.id)
+                            },
+                        )
+                    }
                 }
+                HorizontalDivider(color = c.border, modifier = Modifier.padding(vertical = 6.dp))
+                VerreSheetActionRow(
+                    title = s.composerRefreshAgents,
+                    icon = Icons.Outlined.Refresh,
+                    onClick = {
+                        open = false
+                        ctrl.onRefreshAgents()
+                    },
+                )
             }
-            HorizontalDivider(color = c.border)
-            DropdownMenuItem(
-                text = { Text(s.composerRefreshAgents, style = VerreType.sm, color = c.foreground) },
-                leadingIcon = { Icon(Icons.Outlined.Refresh, null, tint = c.mutedForeground, modifier = Modifier.size(15.dp)) },
-                onClick = {
-                    open = false
-                    ctrl.onRefreshAgents()
-                },
-            )
         }
     }
 }
@@ -1307,46 +1353,47 @@ private fun ProjectPickerTrigger(
         else -> s.composerQuickChat
     }
 
-    Box(modifier = modifier) {
-        Row(
-            modifier = Modifier
-                .heightIn(min = 34.dp)
-                .clip(RoundedCornerShape(VerreRadius.md))
-                .clickable { open = true }
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (ctrl.selectedCwd != null) {
-                if (currentProj != null && !currentProj.exists) {
-                    Icon(Icons.Outlined.Folder, null, tint = c.mutedForeground.copy(alpha = 0.7f), modifier = Modifier.size(15.dp))
-                } else {
-                    VerreProjectMonogram(name = currentName, size = 16.dp)
-                }
-                Text(
-                    text = currentName,
-                    style = VerreType.smMedium,
-                    color = c.foreground.copy(alpha = 0.88f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+    Row(
+        modifier = modifier
+            .heightIn(min = 32.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(c.muted.copy(alpha = 0.55f))
+            .clickable { open = true }
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (ctrl.selectedCwd != null) {
+            if (currentProj != null && !currentProj.exists) {
+                Icon(Icons.Outlined.Folder, null, tint = c.mutedForeground.copy(alpha = 0.7f), modifier = Modifier.size(15.dp))
             } else {
-                Icon(Icons.Outlined.Forum, null, tint = c.mutedForeground, modifier = Modifier.size(14.dp))
-                Text(currentName, style = VerreType.sm, color = c.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                VerreProjectMonogram(name = currentName, size = 16.dp)
             }
-            Icon(Icons.Rounded.KeyboardArrowDown, null, tint = c.mutedForeground, modifier = Modifier.size(14.dp))
+            Text(
+                text = currentName,
+                style = VerreType.smMedium,
+                color = c.foreground.copy(alpha = 0.88f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        } else {
+            Icon(Icons.Outlined.Forum, null, tint = c.mutedForeground, modifier = Modifier.size(14.dp))
+            Text(currentName, style = VerreType.sm, color = c.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        Icon(Icons.Rounded.KeyboardArrowDown, null, tint = c.mutedForeground, modifier = Modifier.size(14.dp))
+    }
 
-        DropdownMenu(
-            expanded = open,
-            onDismissRequest = { open = false },
-            containerColor = c.surface,
+    if (open) {
+        VerreBottomSheet(
+            title = s.sidebarProjects,
+            onDismiss = {
+                search = ""
+                open = false
+            },
         ) {
             Column(
-                modifier = Modifier
-                    .widthIn(min = 270.dp, max = 340.dp)
-                    .padding(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 VerreTextField(
                     value = search,
@@ -1356,7 +1403,6 @@ private fun ProjectPickerTrigger(
                     clearable = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                VerreDivider()
 
                 val terms = search.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
                 val quickHay = "${s.composerQuickChat} quick scratch".lowercase()
@@ -1379,7 +1425,7 @@ private fun ProjectPickerTrigger(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 240.dp)
+                        .heightIn(max = 320.dp)
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
@@ -1392,78 +1438,58 @@ private fun ProjectPickerTrigger(
                         )
                     } else {
                         if (showQuick) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(VerreRadius.sm))
-                                    .clickable {
-                                        search = ""
-                                        open = false
-                                        ctrl.onSelectProject(null)
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(Icons.Outlined.Forum, null, tint = c.mutedForeground, modifier = Modifier.size(15.dp))
-                                Text(s.composerQuickChat, style = VerreType.sm, color = c.foreground, modifier = Modifier.weight(1f))
-                                if (ctrl.selectedCwd == null) {
-                                    Icon(Icons.Outlined.Check, null, tint = c.accent, modifier = Modifier.size(14.dp))
-                                }
+                            VerreSheetActionRow(
+                                title = s.composerQuickChat,
+                                icon = Icons.Outlined.Forum,
+                                selected = ctrl.selectedCwd == null,
+                                onClick = {
+                                    search = ""
+                                    open = false
+                                    ctrl.onSelectProject(null)
+                                },
+                            )
+                            if (matched.isNotEmpty()) {
+                                HorizontalDivider(color = c.border, modifier = Modifier.padding(vertical = 4.dp))
                             }
-                            if (matched.isNotEmpty()) VerreDivider()
                         }
 
                         for (p in matched) {
                             val isSel = selectedNorm == normalizePath(p.path)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(VerreRadius.sm))
-                                    .clickable {
-                                        search = ""
-                                        open = false
-                                        ctrl.onSelectProject(p.path)
+                            VerreSheetActionRow(
+                                title = p.name,
+                                subtitle = tildePath(p.path, ctrl.homeDir),
+                                leading = { VerreProjectMonogram(name = p.name, size = 24.dp) },
+                                selected = isSel,
+                                trailing = if (p.pinned && !isSel) {
+                                    {
+                                        Icon(
+                                            Icons.Outlined.PushPin,
+                                            null,
+                                            tint = c.mutedForeground.copy(alpha = 0.65f),
+                                            modifier = Modifier.size(14.dp),
+                                        )
                                     }
-                                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                VerreProjectMonogram(name = p.name, size = 18.dp)
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(p.name, style = VerreType.smMedium, color = c.foreground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(
-                                        text = tildePath(p.path, ctrl.homeDir),
-                                        style = VerreType.monoSm,
-                                        color = c.mutedForeground,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                if (p.pinned) {
-                                    Icon(Icons.Outlined.PushPin, null, tint = c.mutedForeground.copy(alpha = 0.65f), modifier = Modifier.size(12.dp))
-                                }
-                                if (isSel) {
-                                    Icon(Icons.Outlined.Check, null, tint = c.accent, modifier = Modifier.size(14.dp))
-                                }
-                            }
+                                } else null,
+                                onClick = {
+                                    search = ""
+                                    open = false
+                                    ctrl.onSelectProject(p.path)
+                                },
+                            )
                         }
                     }
                 }
 
                 VerreDivider()
                 if (ctrl.canManageHost) {
-                    VerreButton(
-                        text = s.composerAddFolder,
+                    VerreSheetActionRow(
+                        title = s.composerAddFolder,
+                        icon = Icons.Outlined.CreateNewFolder,
                         onClick = {
                             search = ""
                             open = false
                             ctrl.onAddFolder()
                         },
-                        icon = Icons.Outlined.CreateNewFolder,
-                        variant = VerreButtonVariant.Ghost,
-                        small = true,
-                        modifier = Modifier.fillMaxWidth(),
                     )
                 } else {
                     Column(

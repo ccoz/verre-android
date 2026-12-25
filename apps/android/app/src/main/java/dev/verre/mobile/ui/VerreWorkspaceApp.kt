@@ -60,6 +60,7 @@ import dev.verre.mobile.ffi.FfiGitStatus
 import dev.verre.mobile.ffi.FfiImageAttachment
 import dev.verre.mobile.ffi.FfiMentionTarget
 import dev.verre.mobile.ffi.FfiMessageEditAction
+import dev.verre.mobile.ffi.FfiProject
 import dev.verre.mobile.ffi.FfiRawEntry
 import dev.verre.mobile.ffi.FfiRestoredDraft
 import dev.verre.mobile.ffi.FfiSearchHit
@@ -88,6 +89,7 @@ import dev.verre.mobile.ui.dialogs.EditMessageDialog
 import dev.verre.mobile.ui.dialogs.FolderBrowserDialog
 import dev.verre.mobile.ui.dialogs.HostsDialog
 import dev.verre.mobile.ui.dialogs.PendingEditMessage
+import dev.verre.mobile.ui.dialogs.RemoveProjectDialog
 import dev.verre.mobile.ui.dialogs.RewindFilesDialog
 import dev.verre.mobile.ui.dialogs.SettingsDialog
 import dev.verre.mobile.ui.theme.VerreL10n
@@ -206,6 +208,7 @@ fun VerreWorkspaceApp(
     var pendingEdit by remember { mutableStateOf<PendingEditMessage?>(null) }
     var pendingRewind by remember { mutableStateOf<Pair<String, String>?>(null) }
     var pendingDelete by remember { mutableStateOf<FfiThreadSummary?>(null) }
+    var pendingRemoveProject by remember { mutableStateOf<FfiProject?>(null) }
 
     // Active timeline & side questions flows
     val timelineFlow = remember(activeThreadId) {
@@ -619,6 +622,7 @@ fun VerreWorkspaceApp(
                 onArchiveProjectThreads = { path ->
                     scope.launch { sessionManager.archiveProjectThreads(path) }
                 },
+                onRemoveProject = { proj -> pendingRemoveProject = proj },
                 onAddProject = { folderBrowserTarget = FolderBrowserTarget.Sidebar },
                 onOpenSettings = {
                     settingsDialogOpen = true
@@ -1185,6 +1189,7 @@ fun VerreWorkspaceApp(
                                         queue = tl.queue,
                                         usage = tl.usage,
                                         timelineItems = tl.items,
+                                        threadModel = activeSummary?.model ?: tl.thread.model,
                                         rateLimits = rateLimits,
                                         hasCwd = tl.thread.cwd != null,
                                         voiceReady = uiState.voiceStatus?.ready == true,
@@ -1475,6 +1480,24 @@ fun VerreWorkspaceApp(
                 showToast(s.threadDeleted)
             },
             onDismiss = { pendingDelete = null },
+        )
+    }
+
+    pendingRemoveProject?.let { proj ->
+        RemoveProjectDialog(
+            project = proj,
+            sessionManager = sessionManager,
+            onRemoved = {
+                val removedKey = normalizePath(proj.path)
+                if (activeSummary?.cwd?.let(::normalizePath) == removedKey) {
+                    activeThreadId = null
+                }
+                if (newCwd.isNotBlank() && normalizePath(newCwd) == removedKey) {
+                    newCwd = ""
+                }
+                showToast(s.projectRemovedToast(proj.name))
+            },
+            onDismiss = { pendingRemoveProject = null },
         )
     }
 }

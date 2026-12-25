@@ -39,6 +39,7 @@ import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
@@ -52,8 +53,6 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.UnfoldMore
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -130,6 +129,7 @@ fun VerreSidebar(
     onDeleteThread: (FfiThreadSummary) -> Unit,
     onTogglePinProject: (String, Boolean) -> Unit,
     onArchiveProjectThreads: (String) -> Unit,
+    onRemoveProject: (FfiProject) -> Unit,
     onAddProject: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenHosts: () -> Unit,
@@ -487,6 +487,7 @@ fun VerreSidebar(
                                 onNewThread = { onNewThread(proj.path) },
                                 onTogglePin = { onTogglePinProject(proj.path, !proj.pinned) },
                                 onArchiveAll = { onArchiveProjectThreads(proj.path) },
+                                onRemoveProject = { onRemoveProject(proj) },
                             )
                         }
                         if (!collapsed) {
@@ -611,107 +612,126 @@ private fun SidebarProjectRow(
     onNewThread: () -> Unit,
     onTogglePin: () -> Unit,
     onArchiveAll: () -> Unit,
+    onRemoveProject: () -> Unit,
 ) {
     val c = VerrePalette.colors
     val s = VerreL10n.strings
     val haptics = LocalHapticFeedback.current
     var menuOpen by remember { mutableStateOf(false) }
 
-    Box {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 42.dp)
-                .clip(RoundedCornerShape(VerreRadius.sm))
-                .combinedClickable(
-                    onClick = onToggleCollapsed,
-                    onLongClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        menuOpen = true
-                    },
-                )
-                .padding(start = 6.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-        ) {
-            Icon(
-                imageVector = if (collapsed) Icons.Rounded.ChevronRight else Icons.Rounded.KeyboardArrowDown,
-                contentDescription = null,
-                tint = c.mutedForeground,
-                modifier = Modifier.size(16.dp),
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 46.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .combinedClickable(
+                onClick = onToggleCollapsed,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    menuOpen = true
+                },
             )
+            .padding(start = 6.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Icon(
+            imageVector = if (collapsed) Icons.Rounded.ChevronRight else Icons.Rounded.KeyboardArrowDown,
+            contentDescription = null,
+            tint = c.mutedForeground,
+            modifier = Modifier.size(16.dp),
+        )
+        if (project.exists) {
+            VerreProjectMonogram(name = project.name, size = 18.dp)
+        } else {
             Icon(
                 imageVector = if (collapsed) Icons.Outlined.Folder else Icons.Outlined.FolderOpen,
                 contentDescription = null,
                 tint = c.mutedForeground,
                 modifier = Modifier.size(17.dp),
             )
-            Text(
-                text = project.name,
-                style = VerreType.bodyMedium,
-                color = c.foreground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (project.pinned) {
-                Icon(
-                    imageVector = Icons.Outlined.PushPin,
-                    contentDescription = null,
-                    tint = c.mutedForeground,
-                    modifier = Modifier.size(13.dp),
-                )
-            }
-            Text(
-                text = threadCount.toString(),
-                style = VerreType.sm.tabular,
-                color = c.mutedForeground,
-            )
-            VerreIconButton(
-                icon = Icons.Rounded.Add,
-                contentDescription = s.sidebarNewChat,
-                onClick = onNewThread,
-                enabled = connected,
-                size = 34.dp,
-                iconSize = 18.dp,
+        }
+        Text(
+            text = project.name,
+            style = VerreType.bodyMedium,
+            color = c.foreground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (project.pinned) {
+            Icon(
+                imageVector = Icons.Outlined.PushPin,
+                contentDescription = null,
+                tint = c.mutedForeground,
+                modifier = Modifier.size(13.dp),
             )
         }
+        Text(
+            text = threadCount.toString(),
+            style = VerreType.sm.tabular,
+            color = c.mutedForeground,
+        )
+        VerreIconButton(
+            icon = Icons.Outlined.MoreHoriz,
+            contentDescription = s.headerMoreTooltip,
+            onClick = { menuOpen = true },
+            size = 32.dp,
+            iconSize = 17.dp,
+        )
+        VerreIconButton(
+            icon = Icons.Rounded.Add,
+            contentDescription = s.sidebarNewChat,
+            onClick = onNewThread,
+            enabled = connected,
+            size = 32.dp,
+            iconSize = 18.dp,
+        )
+    }
 
-        DropdownMenu(
-            expanded = menuOpen,
-            onDismissRequest = { menuOpen = false },
-            containerColor = c.surface,
+    if (menuOpen) {
+        VerreBottomSheet(
+            title = project.name,
+            subtitle = project.path,
+            onDismiss = { menuOpen = false },
         ) {
-            DropdownMenuItem(
-                text = { Text(s.sidebarNewChat, style = VerreType.sm, color = c.foreground) },
+            VerreSheetActionRow(
+                title = s.sidebarNewChat,
+                icon = Icons.Outlined.Edit,
                 enabled = connected,
                 onClick = {
                     menuOpen = false
                     onNewThread()
                 },
             )
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        if (project.pinned) s.sidebarUnpinProject else s.sidebarPinProject,
-                        style = VerreType.sm,
-                        color = c.foreground,
-                    )
-                },
+            VerreSheetActionRow(
+                title = if (project.pinned) s.sidebarUnpinProject else s.sidebarPinProject,
+                icon = Icons.Outlined.PushPin,
                 onClick = {
                     menuOpen = false
                     onTogglePin()
                 },
             )
             if (threadCount > 0) {
-                DropdownMenuItem(
-                    text = { Text(s.sidebarArchiveAllProject, style = VerreType.sm, color = c.foreground) },
+                VerreSheetActionRow(
+                    title = s.sidebarArchiveAllProject,
+                    icon = Icons.Outlined.Archive,
                     onClick = {
                         menuOpen = false
                         onArchiveAll()
                     },
                 )
             }
+            HorizontalDivider(color = c.border, modifier = Modifier.padding(vertical = 4.dp))
+            VerreSheetActionRow(
+                title = s.sidebarRemoveProject,
+                icon = Icons.Outlined.Delete,
+                danger = true,
+                onClick = {
+                    menuOpen = false
+                    onRemoveProject()
+                },
+            )
         }
     }
 }
@@ -741,159 +761,124 @@ private fun SidebarThreadRow(
     val haptics = LocalHapticFeedback.current
     var menuOpen by remember { mutableStateOf(false) }
 
-    val agentCanDelete = remember(agents, thread.agentId) {
-        agents.firstOrNull { it.id == thread.agentId }?.nativeDelete == true
+    val agentInfo = remember(agents, thread.agentId) {
+        agents.firstOrNull { it.id == thread.agentId }
     }
+    val agentCanDelete = agentInfo?.nativeDelete == true
     val needsInput = thread.status == FfiThreadStatus.AWAITING_INPUT || thread.openQuestion
+    val displayTitle = thread.title.trim().ifEmpty { s.sidebarUntitled }
 
-    Box {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 44.dp)
-                .clip(RoundedCornerShape(VerreRadius.sm))
-                .background(if (selected) c.sidebarRowActive else Color.Transparent)
-                .combinedClickable(
-                    onClick = onSelect,
-                    onLongClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        menuOpen = true
-                    },
-                )
-                .padding(horizontal = 10.dp, vertical = 9.dp),
-            verticalArrangement = Arrangement.Center,
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) c.sidebarRowActive else Color.Transparent)
+            .combinedClickable(
+                onClick = onSelect,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    menuOpen = true
+                },
+            )
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
-            ) {
-                when {
-                    attaching || thread.status == FfiThreadStatus.RUNNING -> VerreSpinner(size = 16.dp, color = c.accent)
-                    needsInput -> Icon(
-                        imageVector = Icons.Outlined.WarningAmber,
-                        contentDescription = null,
-                        tint = c.warning,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    thread.status == FfiThreadStatus.ERROR -> Icon(
-                        imageVector = Icons.Outlined.ErrorOutline,
-                        contentDescription = null,
-                        tint = c.danger,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    else -> VerreAgentBadge(agentId = thread.agentId, size = 18.dp)
-                }
-
-                val title = thread.title.trim().ifEmpty { s.sidebarUntitled }
-                Text(
-                    text = title,
-                    style = if (selected || unread) VerreType.bodyMedium else VerreType.body,
-                    color = c.foreground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
+            when {
+                attaching || thread.status == FfiThreadStatus.RUNNING -> VerreSpinner(size = 16.dp, color = c.accent)
+                needsInput -> Icon(
+                    imageVector = Icons.Outlined.WarningAmber,
+                    contentDescription = null,
+                    tint = c.warning,
+                    modifier = Modifier.size(18.dp),
                 )
+                thread.status == FfiThreadStatus.ERROR -> Icon(
+                    imageVector = Icons.Outlined.ErrorOutline,
+                    contentDescription = null,
+                    tint = c.danger,
+                    modifier = Modifier.size(18.dp),
+                )
+                else -> VerreAgentBadge(agentId = thread.agentId, size = 18.dp)
+            }
 
-                if (unread && !needsInput && thread.status == FfiThreadStatus.IDLE) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(c.accent),
-                    )
-                }
+            Text(
+                text = displayTitle,
+                style = if (selected || unread) VerreType.bodyMedium else VerreType.body,
+                color = c.foreground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
 
-                Text(
-                    text = formatRelativeTime(thread.updatedAt, nowMs, s.isZh),
-                    style = VerreType.sm.tabular,
-                    color = c.mutedForeground,
+            if (unread && !needsInput && thread.status == FfiThreadStatus.IDLE) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(c.accent),
                 )
             }
 
-            if (!snippet.isNullOrBlank()) {
-                Text(
-                    text = snippet,
-                    style = VerreType.sm,
-                    color = c.mutedForeground,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Text(
+                text = formatRelativeTime(thread.updatedAt, nowMs, s.isZh),
+                style = VerreType.sm.tabular,
+                color = c.mutedForeground,
+            )
         }
 
-        DropdownMenu(
-            expanded = menuOpen,
-            onDismissRequest = { menuOpen = false },
-            containerColor = c.surface,
+        if (!snippet.isNullOrBlank()) {
+            Text(
+                text = snippet,
+                style = VerreType.sm,
+                color = c.mutedForeground,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+
+    if (menuOpen) {
+        val relTime = formatRelativeTime(thread.updatedAt, nowMs, s.isZh)
+        VerreBottomSheet(
+            title = displayTitle,
+            subtitle = "${agentInfo?.name ?: thread.agentId} · $relTime",
+            onDismiss = { menuOpen = false },
         ) {
             if (!thread.archived) {
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            if (unread) s.threadMarkRead else s.threadMarkUnread,
-                            style = VerreType.sm,
-                            color = c.foreground,
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            if (unread) Icons.Outlined.Check else Icons.Outlined.RadioButtonUnchecked,
-                            null,
-                            tint = c.mutedForeground,
-                            modifier = Modifier.size(15.dp),
-                        )
-                    },
+                VerreSheetActionRow(
+                    title = if (unread) s.threadMarkRead else s.threadMarkUnread,
+                    icon = if (unread) Icons.Outlined.Check else Icons.Outlined.RadioButtonUnchecked,
                     onClick = {
                         menuOpen = false
                         onToggleUnread()
                     },
                 )
             }
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        if (thread.pinned) s.headerUnpin else s.headerPin,
-                        style = VerreType.sm,
-                        color = c.foreground,
-                    )
-                },
-                leadingIcon = {
-                    Icon(Icons.Outlined.PushPin, null, tint = c.mutedForeground, modifier = Modifier.size(15.dp))
-                },
+            VerreSheetActionRow(
+                title = if (thread.pinned) s.headerUnpin else s.headerPin,
+                icon = Icons.Outlined.PushPin,
                 onClick = {
                     menuOpen = false
                     onTogglePin()
                 },
             )
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        if (thread.archived) s.headerRestore else s.headerArchive,
-                        style = VerreType.sm,
-                        color = c.foreground,
-                    )
-                },
-                leadingIcon = {
-                    Icon(Icons.Outlined.Archive, null, tint = c.mutedForeground, modifier = Modifier.size(15.dp))
-                },
+            VerreSheetActionRow(
+                title = if (thread.archived) s.headerRestore else s.headerArchive,
+                icon = Icons.Outlined.Archive,
                 onClick = {
                     menuOpen = false
                     onToggleArchive()
                 },
             )
             if (!thread.live && thread.resumable && !thread.archived) {
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            if (attaching) s.threadResumingSession else s.threadResumeSession,
-                            style = VerreType.sm,
-                            color = if (attaching) c.mutedForeground else c.foreground,
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(Icons.Outlined.PlayArrow, null, tint = c.mutedForeground, modifier = Modifier.size(15.dp))
-                    },
+                VerreSheetActionRow(
+                    title = if (attaching) s.threadResumingSession else s.threadResumeSession,
+                    icon = Icons.Outlined.PlayArrow,
                     enabled = !attaching,
                     onClick = {
                         menuOpen = false
@@ -901,34 +886,29 @@ private fun SidebarThreadRow(
                     },
                 )
             }
-            HorizontalDivider(color = c.border)
-            DropdownMenuItem(
-                text = { Text(s.threadCopyMarkdown, style = VerreType.sm, color = c.foreground) },
-                leadingIcon = {
-                    Icon(Icons.Outlined.ContentCopy, null, tint = c.mutedForeground, modifier = Modifier.size(15.dp))
-                },
+            HorizontalDivider(color = c.border, modifier = Modifier.padding(vertical = 4.dp))
+            VerreSheetActionRow(
+                title = s.threadCopyMarkdown,
+                icon = Icons.Outlined.ContentCopy,
                 onClick = {
                     menuOpen = false
                     onCopyMarkdown()
                 },
             )
-            DropdownMenuItem(
-                text = { Text(s.threadCopyId, style = VerreType.sm, color = c.foreground) },
-                leadingIcon = {
-                    Icon(Icons.Outlined.ContentCopy, null, tint = c.mutedForeground, modifier = Modifier.size(15.dp))
-                },
+            VerreSheetActionRow(
+                title = s.threadCopyId,
+                icon = Icons.Outlined.ContentCopy,
                 onClick = {
                     menuOpen = false
                     onCopySessionId()
                 },
             )
             if (canManageHost && agentCanDelete) {
-                HorizontalDivider(color = c.border)
-                DropdownMenuItem(
-                    text = { Text(s.threadDelete, style = VerreType.sm, color = c.danger) },
-                    leadingIcon = {
-                        Icon(Icons.Outlined.Delete, null, tint = c.danger, modifier = Modifier.size(15.dp))
-                    },
+                HorizontalDivider(color = c.border, modifier = Modifier.padding(vertical = 4.dp))
+                VerreSheetActionRow(
+                    title = s.threadDelete,
+                    icon = Icons.Outlined.Delete,
+                    danger = true,
                     onClick = {
                         menuOpen = false
                         onDelete()
@@ -969,7 +949,7 @@ private fun SidebarFooter(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 50.dp)
+            .heightIn(min = 52.dp)
             .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -982,144 +962,24 @@ private fun SidebarFooter(
             iconSize = 19.dp,
         )
 
-        Box {
-            VerreIconButton(
-                icon = Icons.Outlined.Schedule,
-                contentDescription = s.sidebarUsageTooltip,
-                onClick = { usageOpen = true },
-                size = 38.dp,
-                iconSize = 19.dp,
-            )
-            DropdownMenu(
-                expanded = usageOpen,
-                onDismissRequest = { usageOpen = false },
-                containerColor = c.surface,
-            ) {
-                val nowMs = remember(usageOpen, agents) { System.currentTimeMillis() }
-                Column(
-                    modifier = Modifier
-                        .widthIn(min = 280.dp, max = 340.dp)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = s.sidebarUsageTooltip,
-                        style = VerreType.smMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = c.foreground,
-                    )
-                    val withLimits = agents.filter { it.rateLimits.isNotEmpty() }
-                    if (withLimits.isEmpty()) {
-                        Text(
-                            text = s.sidebarNoRateLimits,
-                            style = VerreType.sm,
-                            color = c.mutedForeground,
-                        )
-                    } else {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 340.dp)
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            withLimits.forEachIndexed { idx, agent ->
-                                if (idx > 0) HorizontalDivider(color = c.border)
-                                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        VerreAgentBadge(agentId = agent.id, size = 14.dp)
-                                        Text(agent.name, style = VerreType.smMedium, color = c.foreground, modifier = Modifier.weight(1f))
-                                        val ageText = formatSnapshotAge(agent.rateLimitsUpdatedAt, nowMs, s)
-                                        if (ageText != null) {
-                                            Text(ageText, style = VerreType.xs, color = c.mutedForeground)
-                                        }
-                                    }
-                                    for (rl in agent.rateLimits) {
-                                        val used = rl.usedPercent.coerceIn(0.0, 100.0)
-                                        val remaining = (100.0 - used).coerceIn(0.0, 100.0).roundToInt()
-                                        val (fill, valColor) = when {
-                                            used >= 100.0 -> c.danger to c.danger
-                                            used >= 80.0 -> c.warning to c.warningFg
-                                            else -> c.rateFillFg to c.foreground.copy(alpha = 0.88f)
-                                        }
-                                        val resetText = formatRateLimitReset(rl.resetsAt, nowMs, s)
-                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            ) {
-                                                Text(
-                                                    text = rl.label,
-                                                    style = VerreType.sm,
-                                                    color = c.mutedForeground,
-                                                    modifier = Modifier.weight(1f),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                                Canvas(modifier = Modifier.width(38.dp).height(6.dp)) {
-                                                    val barH = 3.5.dp.toPx()
-                                                    val y = (size.height - barH) / 2f
-                                                    drawRoundRect(
-                                                        color = c.rateTrackBg,
-                                                        topLeft = Offset(0f, y),
-                                                        size = Size(size.width, barH),
-                                                        cornerRadius = CornerRadius(barH / 2f, barH / 2f),
-                                                    )
-                                                    if (remaining > 0) {
-                                                        val fw = (size.width * (remaining / 100f)).coerceAtLeast(3.dp.toPx())
-                                                        drawRoundRect(
-                                                            color = fill,
-                                                            topLeft = Offset(0f, y),
-                                                            size = Size(fw, barH),
-                                                            cornerRadius = CornerRadius(barH / 2f, barH / 2f),
-                                                        )
-                                                    }
-                                                }
-                                                Text(
-                                                    text = s.usageRemaining(remaining),
-                                                    style = VerreType.xs.tabular.copy(fontWeight = FontWeight.Medium),
-                                                    color = valColor,
-                                                )
-                                            }
-                                            if (resetText != null || !rl.detail.isNullOrBlank()) {
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                ) {
-                                                    Text(
-                                                        text = rl.detail.orEmpty(),
-                                                        style = VerreType.xs,
-                                                        color = c.mutedForeground.copy(alpha = 0.8f),
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.weight(1f),
-                                                    )
-                                                    if (resetText != null) {
-                                                        Text(resetText, style = VerreType.xs.tabular, color = c.mutedForeground)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        VerreIconButton(
+            icon = Icons.Outlined.Schedule,
+            contentDescription = s.sidebarUsageTooltip,
+            onClick = { usageOpen = true },
+            size = 38.dp,
+            iconSize = 19.dp,
+        )
 
         Spacer(Modifier.weight(1f))
 
         Row(
             modifier = Modifier
-                .widthIn(max = 148.dp)
+                .widthIn(max = 160.dp)
                 .clip(RoundedCornerShape(VerreRadius.sm))
-                .clickable(onClick = onOpenHosts)
-                .padding(horizontal = 8.dp, vertical = 5.dp),
+                .clickable {
+                    if (hosts.size > 1) hostSwitchOpen = true else onOpenHosts()
+                }
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -1136,38 +996,13 @@ private fun SidebarFooter(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-        }
-
-        if (hosts.size > 1) {
-            Box {
-                VerreIconButton(
-                    icon = Icons.Rounded.UnfoldMore,
+            if (hosts.size > 1) {
+                Icon(
+                    imageVector = Icons.Rounded.UnfoldMore,
                     contentDescription = s.sidebarHostsTooltip,
-                    onClick = { hostSwitchOpen = true },
-                    size = 26.dp,
-                    iconSize = 15.dp,
+                    tint = c.mutedForeground,
+                    modifier = Modifier.size(15.dp),
                 )
-                DropdownMenu(
-                    expanded = hostSwitchOpen,
-                    onDismissRequest = { hostSwitchOpen = false },
-                    containerColor = c.surface,
-                ) {
-                    hosts.forEach { host ->
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = host.displayName,
-                                    style = if (host.origin == activeHost?.origin) VerreType.smMedium else VerreType.sm,
-                                    color = c.foreground,
-                                )
-                            },
-                            onClick = {
-                                hostSwitchOpen = false
-                                onSwitchHost(host)
-                            },
-                        )
-                    }
-                }
             }
         }
 
@@ -1178,6 +1013,158 @@ private fun SidebarFooter(
                 onClick = if (needsReconnect) onReconnect else onRefresh,
                 size = 38.dp,
                 iconSize = 19.dp,
+            )
+        }
+    }
+
+    if (usageOpen) {
+        val nowMs = remember(usageOpen, agents) { System.currentTimeMillis() }
+        val withLimits = agents.filter { it.rateLimits.isNotEmpty() }
+        VerreBottomSheet(
+            title = s.sidebarUsageTooltip,
+            trailing = if (withLimits.isNotEmpty()) {
+                { VerreBadge(text = withLimits.size.toString()) }
+            } else null,
+            onDismiss = { usageOpen = false },
+        ) {
+            if (withLimits.isEmpty()) {
+                Text(
+                    text = s.sidebarNoRateLimits,
+                    style = VerreType.sm,
+                    color = c.mutedForeground,
+                    modifier = Modifier.padding(12.dp),
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 440.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    withLimits.forEachIndexed { idx, agent ->
+                        if (idx > 0) HorizontalDivider(color = c.border)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                VerreAgentBadge(agentId = agent.id, size = 18.dp)
+                                Text(agent.name, style = VerreType.bodyMedium, color = c.foreground, modifier = Modifier.weight(1f))
+                                val ageText = formatSnapshotAge(agent.rateLimitsUpdatedAt, nowMs, s)
+                                if (ageText != null) {
+                                    Text(ageText, style = VerreType.xs, color = c.mutedForeground)
+                                }
+                            }
+                            for (rl in agent.rateLimits) {
+                                val used = rl.usedPercent.coerceIn(0.0, 100.0)
+                                val usedInt = used.roundToInt()
+                                val remaining = (100.0 - used).coerceIn(0.0, 100.0).roundToInt()
+                                val (fill, valColor) = when {
+                                    used >= 100.0 -> c.danger to c.danger
+                                    used >= 80.0 -> c.warning to c.warningFg
+                                    else -> c.rateFillFg to c.foreground.copy(alpha = 0.9f)
+                                }
+                                val resetText = formatRateLimitReset(rl.resetsAt, nowMs, s)
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(c.muted.copy(alpha = 0.55f))
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            text = rl.label,
+                                            style = VerreType.smMedium,
+                                            color = c.foreground,
+                                            modifier = Modifier.weight(1f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = s.usageRemaining(remaining),
+                                            style = VerreType.smMedium.tabular,
+                                            color = valColor,
+                                        )
+                                    }
+                                    Canvas(modifier = Modifier.fillMaxWidth().height(6.dp)) {
+                                        val barH = 4.5.dp.toPx()
+                                        val y = (size.height - barH) / 2f
+                                        drawRoundRect(
+                                            color = c.rateTrackBg,
+                                            topLeft = Offset(0f, y),
+                                            size = Size(size.width, barH),
+                                            cornerRadius = CornerRadius(barH / 2f, barH / 2f),
+                                        )
+                                        if (remaining > 0) {
+                                            val fw = (size.width * (remaining / 100f)).coerceAtLeast(4.dp.toPx())
+                                            drawRoundRect(
+                                                color = fill,
+                                                topLeft = Offset(0f, y),
+                                                size = Size(fw, barH),
+                                                cornerRadius = CornerRadius(barH / 2f, barH / 2f),
+                                            )
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(s.usageUsed(usedInt), style = VerreType.xs.tabular, color = c.mutedForeground)
+                                        if (resetText != null) {
+                                            Text(resetText, style = VerreType.xs.tabular, color = c.mutedForeground)
+                                        }
+                                    }
+                                    rl.detail?.takeIf { it.isNotBlank() }?.let { detail ->
+                                        Text(
+                                            text = detail,
+                                            style = VerreType.xs,
+                                            color = c.mutedForeground.copy(alpha = 0.85f),
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (hostSwitchOpen) {
+        VerreBottomSheet(
+            title = s.hostsDialogTitle,
+            onDismiss = { hostSwitchOpen = false },
+        ) {
+            for (host in hosts) {
+                VerreSheetActionRow(
+                    title = host.displayName,
+                    subtitle = host.origin,
+                    icon = Icons.Outlined.Dns,
+                    selected = host.origin == activeHost?.origin,
+                    onClick = {
+                        hostSwitchOpen = false
+                        onSwitchHost(host)
+                    },
+                )
+            }
+            HorizontalDivider(color = c.border, modifier = Modifier.padding(vertical = 4.dp))
+            VerreSheetActionRow(
+                title = s.headerManageHosts,
+                icon = Icons.Outlined.Link,
+                onClick = {
+                    hostSwitchOpen = false
+                    onOpenHosts()
+                },
             )
         }
     }

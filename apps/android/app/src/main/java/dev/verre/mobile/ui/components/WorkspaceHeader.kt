@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,7 +12,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.CallSplit
@@ -35,8 +39,6 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -48,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -202,6 +205,7 @@ fun WorkspaceHeader(
                         color = c.mutedForeground,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = if (showBackToHome) Modifier.widthIn(max = 96.dp) else Modifier,
                     )
                     Icon(
                         imageVector = Icons.Rounded.ChevronRight,
@@ -268,217 +272,225 @@ fun WorkspaceHeader(
                         )
                     }
 
-                    Box {
-                        VerreIconButton(
-                            icon = Icons.Outlined.MoreHoriz,
-                            contentDescription = s.headerMoreTooltip,
-                            onClick = { moreOpen = true },
-                            size = 38.dp,
-                            iconSize = 20.dp,
-                        )
-                        DropdownMenu(
-                            expanded = moreOpen,
-                            onDismissRequest = { moreOpen = false },
-                            containerColor = c.surface,
+                    VerreIconButton(
+                        icon = Icons.Outlined.MoreHoriz,
+                        contentDescription = s.headerMoreTooltip,
+                        onClick = { moreOpen = true },
+                        size = 38.dp,
+                        iconSize = 20.dp,
+                    )
+
+                    if (moreOpen) {
+                        val sheetTitle = activeThread.title.trim().ifEmpty { s.sidebarUntitled }
+                        val sheetSub = listOfNotNull(
+                            threadAgent?.name ?: activeThread.agentId,
+                            activeThread.cwd?.let { shortPath(it) },
+                        ).joinToString(" · ")
+
+                        VerreBottomSheet(
+                            title = sheetTitle,
+                            subtitle = sheetSub,
+                            onDismiss = { moreOpen = false },
                         ) {
-                            DropdownMenuItem(
-                                text = { Text(s.headerRename, style = VerreType.sm, color = c.foreground) },
-                                leadingIcon = { Icon(Icons.Outlined.Edit, null, tint = c.mutedForeground, modifier = Modifier.size(15.dp)) },
-                                onClick = {
-                                    moreOpen = false
-                                    onStartRename()
-                                },
-                            )
-                            if (!activeThread.archived) {
-                                DropdownMenuItem(
-                                    text = { Text(if (isUnread) s.threadMarkRead else s.threadMarkUnread, style = VerreType.sm, color = c.foreground) },
-                                    leadingIcon = {
-                                        Icon(
-                                            if (isUnread) Icons.Outlined.Check else Icons.Outlined.RadioButtonUnchecked,
-                                            null,
-                                            tint = c.mutedForeground,
-                                            modifier = Modifier.size(15.dp),
-                                        )
-                                    },
-                                    onClick = {
-                                        moreOpen = false
-                                        onToggleUnread()
-                                    },
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = { Text(if (activeThread.pinned) s.headerUnpin else s.headerPin, style = VerreType.sm, color = c.foreground) },
-                                leadingIcon = { Icon(Icons.Outlined.PushPin, null, tint = c.mutedForeground, modifier = Modifier.size(15.dp)) },
-                                onClick = {
-                                    moreOpen = false
-                                    onTogglePin()
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(if (activeThread.archived) s.headerRestore else s.headerArchive, style = VerreType.sm, color = c.foreground) },
-                                leadingIcon = { Icon(Icons.Outlined.Archive, null, tint = c.mutedForeground, modifier = Modifier.size(15.dp)) },
-                                onClick = {
-                                    moreOpen = false
-                                    onToggleArchive()
-                                },
-                            )
-                            HorizontalDivider(color = c.border)
-                            DropdownMenuItem(
-                                text = { Text(s.findPlaceholder, style = VerreType.sm, color = c.foreground) },
-                                leadingIcon = { Icon(Icons.Outlined.Search, null, tint = c.mutedForeground, modifier = Modifier.size(15.dp)) },
-                                onClick = {
-                                    moreOpen = false
-                                    onOpenFind()
-                                },
-                            )
-                            if (activeThread.resumable) {
-                                val resumeTpl = threadAgent?.resumeCommand
-                                val resumeCmd = if (!resumeTpl.isNullOrEmpty()) {
-                                    formatResumeCommand(resumeTpl, activeThread.nativeId)
-                                } else {
-                                    null
-                                }
-                                if (resumeCmd != null) {
-                                    DropdownMenuItem(
-                                        text = { Text(s.threadCopyResume, style = VerreType.sm, color = c.foreground) },
-                                        leadingIcon = { Icon(Icons.Outlined.Terminal, null, tint = c.mutedForeground, modifier = Modifier.size(15.dp)) },
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 480.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                // Mobile quick-action pills (Rename / Pin / Unread / Archive)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    SheetQuickPill(
+                                        label = s.headerRename,
+                                        icon = Icons.Outlined.Edit,
                                         onClick = {
                                             moreOpen = false
-                                            onCopyResume(resumeCmd)
+                                            onStartRename()
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    SheetQuickPill(
+                                        label = if (activeThread.pinned) s.headerUnpin else s.headerPin,
+                                        icon = Icons.Outlined.PushPin,
+                                        active = activeThread.pinned,
+                                        onClick = {
+                                            moreOpen = false
+                                            onTogglePin()
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (!activeThread.archived) {
+                                        SheetQuickPill(
+                                            label = if (isUnread) s.threadMarkRead else s.threadMarkUnread,
+                                            icon = if (isUnread) Icons.Outlined.Check else Icons.Outlined.RadioButtonUnchecked,
+                                            active = isUnread,
+                                            onClick = {
+                                                moreOpen = false
+                                                onToggleUnread()
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    SheetQuickPill(
+                                        label = if (activeThread.archived) s.headerRestore else s.headerArchive,
+                                        icon = Icons.Outlined.Archive,
+                                        active = activeThread.archived,
+                                        onClick = {
+                                            moreOpen = false
+                                            onToggleArchive()
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+
+                                HorizontalDivider(color = c.border, modifier = Modifier.padding(vertical = 4.dp))
+
+                                VerreSheetActionRow(
+                                    title = s.findPlaceholder,
+                                    icon = Icons.Outlined.Search,
+                                    onClick = {
+                                        moreOpen = false
+                                        onOpenFind()
+                                    },
+                                )
+                                if (activeThread.resumable) {
+                                    val resumeTpl = threadAgent?.resumeCommand
+                                    val resumeCmd = if (!resumeTpl.isNullOrEmpty()) {
+                                        formatResumeCommand(resumeTpl, activeThread.nativeId)
+                                    } else {
+                                        null
+                                    }
+                                    if (resumeCmd != null) {
+                                        VerreSheetActionRow(
+                                            title = s.threadCopyResume,
+                                            icon = Icons.Outlined.Terminal,
+                                            onClick = {
+                                                moreOpen = false
+                                                onCopyResume(resumeCmd)
+                                            },
+                                        )
+                                    }
+                                }
+                                if (canForkWhole) {
+                                    VerreSheetActionRow(
+                                        title = s.threadFork,
+                                        icon = Icons.AutoMirrored.Rounded.CallSplit,
+                                        enabled = threadIdle,
+                                        onClick = {
+                                            moreOpen = false
+                                            onForkWhole()
                                         },
                                     )
                                 }
-                            }
-                            if (canForkWhole) {
-                                DropdownMenuItem(
-                                    text = { Text(s.threadFork, style = VerreType.sm, color = if (threadIdle) c.foreground else c.mutedForeground) },
-                                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.CallSplit, null, tint = c.mutedForeground, modifier = Modifier.size(15.dp)) },
-                                    enabled = threadIdle,
+                                if (canSide) {
+                                    VerreSheetActionRow(
+                                        title = s.sideTitle,
+                                        icon = Icons.Outlined.ChatBubbleOutline,
+                                        onClick = {
+                                            moreOpen = false
+                                            onToggleDrawerTab(InspectorTab.Side)
+                                        },
+                                    )
+                                }
+                                VerreSheetActionRow(
+                                    title = s.drawerTabRaw,
+                                    icon = Icons.Outlined.Terminal,
                                     onClick = {
                                         moreOpen = false
-                                        onForkWhole()
+                                        onToggleDrawerTab(InspectorTab.Raw)
                                     },
                                 )
-                            }
-                            if (canSide) {
-                                DropdownMenuItem(
-                                    text = { Text(s.sideTitle, style = VerreType.sm, color = c.foreground) },
-                                    leadingIcon = { Icon(Icons.Outlined.ChatBubbleOutline, null, tint = c.mutedForeground, modifier = Modifier.size(15.dp)) },
+                                val parentId = activeThread.parentThreadId
+                                if (parentId != null) {
+                                    VerreSheetActionRow(
+                                        title = s.threadOpenParent,
+                                        icon = Icons.Outlined.ArrowUpward,
+                                        onClick = {
+                                            moreOpen = false
+                                            onOpenParent(parentId)
+                                        },
+                                    )
+                                }
+                                if (hasTimelineItems) {
+                                    HorizontalDivider(color = c.border, modifier = Modifier.padding(vertical = 4.dp))
+                                    VerreSheetActionRow(
+                                        title = s.threadCopyMarkdown,
+                                        icon = Icons.Outlined.ContentCopy,
+                                        onClick = {
+                                            moreOpen = false
+                                            onCopyMarkdown()
+                                        },
+                                    )
+                                    VerreSheetActionRow(
+                                        title = s.threadExportMarkdown,
+                                        icon = Icons.Outlined.Share,
+                                        onClick = {
+                                            moreOpen = false
+                                            onExportMarkdown()
+                                        },
+                                    )
+                                }
+                                HorizontalDivider(color = c.border, modifier = Modifier.padding(vertical = 4.dp))
+                                VerreSheetActionRow(
+                                    title = s.threadCopyId,
+                                    subtitle = activeThread.nativeId,
+                                    icon = Icons.Outlined.ContentCopy,
                                     onClick = {
                                         moreOpen = false
-                                        onToggleDrawerTab(InspectorTab.Side)
+                                        onCopySessionId()
                                     },
                                 )
-                            }
-                            DropdownMenuItem(
-                                text = { Text(s.drawerTabRaw, style = VerreType.sm, color = c.foreground) },
-                                leadingIcon = { Icon(Icons.Outlined.Terminal, null, tint = c.mutedForeground, modifier = Modifier.size(15.dp)) },
-                                onClick = {
-                                    moreOpen = false
-                                    onToggleDrawerTab(InspectorTab.Raw)
-                                },
-                            )
-                            val parentId = activeThread.parentThreadId
-                            if (parentId != null) {
-                                DropdownMenuItem(
-                                    text = { Text(s.threadOpenParent, style = VerreType.sm, color = c.foreground) },
-                                    leadingIcon = { Icon(Icons.Outlined.ArrowUpward, null, tint = c.mutedForeground, modifier = Modifier.size(15.dp)) },
-                                    onClick = {
-                                        moreOpen = false
-                                        onOpenParent(parentId)
-                                    },
-                                )
-                            }
-                            if (hasTimelineItems) {
-                                HorizontalDivider(color = c.border)
-                                DropdownMenuItem(
-                                    text = { Text(s.threadCopyMarkdown, style = VerreType.sm, color = c.foreground) },
-                                    leadingIcon = { Icon(Icons.Outlined.ContentCopy, null, tint = c.mutedForeground, modifier = Modifier.size(15.dp)) },
-                                    onClick = {
-                                        moreOpen = false
-                                        onCopyMarkdown()
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(s.threadExportMarkdown, style = VerreType.sm, color = c.foreground) },
-                                    leadingIcon = { Icon(Icons.Outlined.Share, null, tint = c.mutedForeground, modifier = Modifier.size(15.dp)) },
-                                    onClick = {
-                                        moreOpen = false
-                                        onExportMarkdown()
-                                    },
-                                )
-                            }
-                            HorizontalDivider(color = c.border)
-                            DropdownMenuItem(
-                                text = { Text(s.threadCopyId, style = VerreType.sm, color = c.foreground) },
-                                leadingIcon = { Icon(Icons.Outlined.ContentCopy, null, tint = c.mutedForeground, modifier = Modifier.size(15.dp)) },
-                                onClick = {
-                                    moreOpen = false
-                                    onCopySessionId()
-                                },
-                            )
-                            if (activeThread.live) {
-                                DropdownMenuItem(
-                                    text = { Text(s.headerRelease, style = VerreType.sm, color = c.foreground) },
-                                    leadingIcon = { Icon(Icons.Outlined.PowerSettingsNew, null, tint = c.mutedForeground, modifier = Modifier.size(15.dp)) },
-                                    onClick = {
-                                        moreOpen = false
-                                        onReleaseSession()
-                                    },
-                                )
-                            } else if (activeThread.resumable && !activeThread.archived) {
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            if (isAttaching) s.threadResumingSession else s.threadResumeSession,
-                                            style = VerreType.sm,
-                                            color = if (isAttaching) c.mutedForeground else c.foreground,
-                                        )
-                                    },
-                                    leadingIcon = { Icon(Icons.Outlined.PlayArrow, null, tint = c.mutedForeground, modifier = Modifier.size(15.dp)) },
-                                    enabled = !isAttaching,
-                                    onClick = {
-                                        moreOpen = false
-                                        onAttachSession()
-                                    },
-                                )
-                            }
-                            val failId = activeThread.unseenFailureId
-                            if (failId != null) {
-                                DropdownMenuItem(
-                                    text = { Text(s.headerClearError, style = VerreType.sm, color = c.foreground) },
-                                    leadingIcon = { Icon(Icons.Outlined.Check, null, tint = c.mutedForeground, modifier = Modifier.size(15.dp)) },
-                                    onClick = {
-                                        moreOpen = false
-                                        onClearError(failId)
-                                    },
-                                )
-                            }
-                            if (canManageHost) {
-                                val canDelete = threadAgent?.nativeDelete == true
-                                HorizontalDivider(color = c.border)
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = s.threadDelete,
-                                            style = VerreType.sm,
-                                            color = if (canDelete) c.danger else c.mutedForeground,
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Outlined.Delete,
-                                            null,
-                                            tint = if (canDelete) c.danger else c.mutedForeground,
-                                            modifier = Modifier.size(15.dp),
-                                        )
-                                    },
-                                    enabled = canDelete,
-                                    onClick = {
-                                        moreOpen = false
-                                        onDeleteThread()
-                                    },
-                                )
+                                if (activeThread.live) {
+                                    VerreSheetActionRow(
+                                        title = s.headerRelease,
+                                        icon = Icons.Outlined.PowerSettingsNew,
+                                        onClick = {
+                                            moreOpen = false
+                                            onReleaseSession()
+                                        },
+                                    )
+                                } else if (activeThread.resumable && !activeThread.archived) {
+                                    VerreSheetActionRow(
+                                        title = if (isAttaching) s.threadResumingSession else s.threadResumeSession,
+                                        icon = Icons.Outlined.PlayArrow,
+                                        enabled = !isAttaching,
+                                        onClick = {
+                                            moreOpen = false
+                                            onAttachSession()
+                                        },
+                                    )
+                                }
+                                val failId = activeThread.unseenFailureId
+                                if (failId != null) {
+                                    VerreSheetActionRow(
+                                        title = s.headerClearError,
+                                        icon = Icons.Outlined.Check,
+                                        onClick = {
+                                            moreOpen = false
+                                            onClearError(failId)
+                                        },
+                                    )
+                                }
+                                if (canManageHost) {
+                                    val canDelete = threadAgent?.nativeDelete == true
+                                    HorizontalDivider(color = c.border, modifier = Modifier.padding(vertical = 4.dp))
+                                    VerreSheetActionRow(
+                                        title = s.threadDelete,
+                                        icon = Icons.Outlined.Delete,
+                                        danger = true,
+                                        enabled = canDelete,
+                                        onClick = {
+                                            moreOpen = false
+                                            onDeleteThread()
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -496,5 +508,36 @@ fun WorkspaceHeader(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun SheetQuickPill(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    active: Boolean = false,
+) {
+    val c = VerrePalette.colors
+    val bg = if (active) c.accent.copy(alpha = 0.14f) else c.muted
+    val fg = if (active) c.accent else c.foreground
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
+        Text(
+            text = label,
+            style = VerreType.xs,
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
