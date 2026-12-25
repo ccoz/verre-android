@@ -142,6 +142,9 @@ data class VerreStrings(
     val composerSteer: String,
     val composerQueue: String,
     val composerContextShort: String,
+    val usageLimitsTitle: String,
+    val usageResetDone: String,
+    val usageUpdatedNow: String,
     val composerCommandsHeader: String,
     val composerVoiceHold: String,
     val composerVoiceTranscribing: String,
@@ -313,6 +316,14 @@ data class VerreStrings(
     fun composerLeavesThread(name: String) =
         if (isZh) "/$name 会切换至其他会话，当前会话不支持执行此命令。"
         else "/$name switches sessions and is not supported inside this thread."
+    fun composerContextUsed(percent: Int) = if (isZh) "上下文：已用 $percent%" else "Context: $percent% used"
+    fun composerContextTokens(used: String, window: String) = "$used / $window tokens"
+    fun composerContextTokensOnly(used: String) = if (isZh) "上下文已用 $used tokens" else "Context: $used tokens"
+    fun usageRemaining(percent: Int) = if (isZh) "剩余 $percent%" else "$percent% left"
+    fun usageUsed(percent: Int) = if (isZh) "已用 $percent%" else "$percent% used"
+    fun usageResetsIn(span: String) = if (isZh) "$span 后重置" else "Resets in $span"
+    fun usageUpdatedAgo(span: String) = if (isZh) "$span 前更新" else "Updated $span ago"
+    fun usageRoutedVia(provider: String) = if (isZh) "通过 $provider" else "via $provider"
     fun composerDeliveryUnconfirmed(reason: String) =
         if (isZh) "发送状态未确认：$reason" else "Delivery unconfirmed: $reason"
     fun composerUnknownCommand(name: String) =
@@ -471,6 +482,9 @@ val ZhVerreStrings = VerreStrings(
     composerSteer = "引导",
     composerQueue = "排队",
     composerContextShort = "上下文",
+    usageLimitsTitle = "用量额度",
+    usageResetDone = "已重置",
+    usageUpdatedNow = "刚刚更新",
     composerCommandsHeader = "斜杠指令",
     composerVoiceHold = "语音输入",
     composerVoiceTranscribing = "正在转写语音…",
@@ -727,6 +741,9 @@ val EnVerreStrings = VerreStrings(
     composerSteer = "Steer",
     composerQueue = "Queue",
     composerContextShort = "Context",
+    usageLimitsTitle = "Rate limits",
+    usageResetDone = "Reset",
+    usageUpdatedNow = "Updated just now",
     composerCommandsHeader = "Commands",
     composerVoiceHold = "Voice input",
     composerVoiceTranscribing = "Transcribing voice…",

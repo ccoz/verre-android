@@ -92,6 +92,7 @@ import dev.verre.mobile.ffi.FfiRateLimit
 import dev.verre.mobile.ffi.FfiSlashCommand
 import dev.verre.mobile.ffi.FfiThreadStatus
 import dev.verre.mobile.ffi.FfiThreadUsage
+import dev.verre.mobile.ffi.FfiTimelineItem
 import dev.verre.mobile.ui.theme.VerreL10n
 import dev.verre.mobile.ui.theme.VerrePalette
 import dev.verre.mobile.ui.theme.VerreRadius
@@ -137,6 +138,7 @@ fun VerreComposer(
     commands: List<FfiSlashCommand>,
     queue: List<FfiQueuedMessage>,
     usage: FfiThreadUsage?,
+    timelineItems: List<FfiTimelineItem> = emptyList(),
     rateLimits: List<FfiRateLimit>,
     hasCwd: Boolean,
     voiceReady: Boolean,
@@ -665,100 +667,361 @@ fun VerreComposer(
                 }
             }
 
-            // Bottom footer strip: left ProjectPicker (on New Thread) + right Context % ring & Rate-limit bars
-            val ctxStats = remember(usage) { contextMeterStats(usage) }
-            val shownLimits = remember(rateLimits) { headlineLimits(rateLimits) }
-            if (newThread != null || ctxStats != null || shownLimits.isNotEmpty()) {
-                val allLabels = remember(rateLimits) { rateLimits.map { it.label } }
-                Row(
+            // Bottom footer strip: left ProjectPicker (on New Thread) + right Context size & Rate-limits popovers
+            val ctxStats = remember(usage, timelineItems) { contextMeterStats(usage, timelineItems) }
+            if (newThread != null || ctxStats != null || rateLimits.isNotEmpty()) {
+                FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 4.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (newThread != null) {
-                        ProjectPickerTrigger(ctrl = newThread, modifier = Modifier.weight(1f, fill = false))
-                    }
-                    Spacer(Modifier.weight(1f))
-
-                    if (ctxStats != null) {
-                        val percent = ctxStats.percent
-                        val ratio = (percent / 100f).coerceIn(0f, 1f)
-                        val trackRing = c.mutedForeground.copy(alpha = 0.28f)
-                        val (ringColor, valColor) = when {
-                            percent >= 90 -> c.danger to c.danger
-                            percent >= 80 -> c.warning to c.warningFg
-                            else -> c.mutedForeground to c.foreground.copy(alpha = 0.84f)
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Canvas(modifier = Modifier.size(14.dp)) {
-                                val sw = 2.1.dp.toPx()
-                                val inset = sw / 2f
-                                val arcSize = Size(size.width - sw, size.height - sw)
-                                drawArc(
-                                    color = trackRing,
-                                    startAngle = 0f,
-                                    sweepAngle = 360f,
-                                    useCenter = false,
-                                    topLeft = Offset(inset, inset),
-                                    size = arcSize,
-                                    style = Stroke(width = sw),
-                                )
-                                if (ratio > 0f) {
-                                    drawArc(
-                                        color = ringColor,
-                                        startAngle = -90f,
-                                        sweepAngle = ratio * 360f,
-                                        useCenter = false,
-                                        topLeft = Offset(inset, inset),
-                                        size = arcSize,
-                                        style = Stroke(width = sw, cap = StrokeCap.Round),
-                                    )
-                                }
-                            }
-                            Text(s.composerContextShort, style = VerreType.xs, color = c.mutedForeground)
-                            Text("$percent%", style = VerreType.xs.tabular, color = valColor)
-                        }
+                        ProjectPickerTrigger(
+                            ctrl = newThread,
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                        )
+                    } else {
+                        Spacer(Modifier.width(1.dp))
                     }
 
-                    for (rl in shownLimits) {
+                    FlowRow(
+                        modifier = Modifier.align(Alignment.CenterVertically),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (ctxStats != null) {
+                            ContextMeterChip(stats = ctxStats, usage = usage)
+                        }
+                        if (rateLimits.isNotEmpty()) {
+                            RateLimitsChip(
+                                rateLimits = rateLimits,
+                                agent = agent,
+                                usage = usage,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContextMeterChip(
+    stats: ContextMeterStats,
+    usage: FfiThreadUsage?,
+) {
+    val c = VerrePalette.colors
+    val s = VerreL10n.strings
+    var open by remember { mutableStateOf(false) }
+
+    val percent = stats.percent
+    val ratio = ((percent ?: 0) / 100f).coerceIn(0f, 1f)
+    val trackRing = c.mutedForeground.copy(alpha = 0.28f)
+    val (ringColor, valColor) = when {
+        percent != null && percent >= 90 -> c.danger to c.danger
+        percent != null && percent >= 80 -> c.warning to c.warningFg
+        else -> c.mutedForeground to c.foreground.copy(alpha = 0.84f)
+    }
+    val inlineValue = remember(stats) {
+        val usedFmt = stats.usedTokens?.let(::formatTokens)
+        val winFmt = stats.windowTokens?.let(::formatTokens)
+        when {
+            percent != null && usedFmt != null && winFmt != null -> "$percent% · $usedFmt/$winFmt"
+            percent != null -> "$percent%"
+            usedFmt != null -> usedFmt
+            else -> ""
+        }
+    }
+
+    Box {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(VerreRadius.sm))
+                .clickable { open = true }
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Canvas(modifier = Modifier.size(14.dp)) {
+                val sw = 2.1.dp.toPx()
+                val inset = sw / 2f
+                val arcSize = Size(size.width - sw, size.height - sw)
+                drawArc(
+                    color = trackRing,
+                    startAngle = 0f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = arcSize,
+                    style = Stroke(width = sw),
+                )
+                if (ratio > 0f) {
+                    drawArc(
+                        color = ringColor,
+                        startAngle = -90f,
+                        sweepAngle = ratio * 360f,
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = arcSize,
+                        style = Stroke(width = sw, cap = StrokeCap.Round),
+                    )
+                }
+            }
+            Text(s.composerContextShort, style = VerreType.xs, color = c.mutedForeground)
+            if (inlineValue.isNotEmpty()) {
+                Text(inlineValue, style = VerreType.xs.tabular, color = valColor)
+            }
+        }
+
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            containerColor = c.surface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(min = 210.dp, max = 280.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                val heading = when {
+                    percent != null -> s.composerContextUsed(percent)
+                    stats.usedTokens != null -> s.composerContextTokensOnly(formatTokens(stats.usedTokens))
+                    else -> s.composerContextShort
+                }
+                Text(
+                    text = heading,
+                    style = VerreType.smMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = valColor,
+                )
+                if (stats.usedTokens != null && stats.windowTokens != null) {
+                    Text(
+                        text = s.composerContextTokens(
+                            formatTokens(stats.usedTokens),
+                            formatTokens(stats.windowTokens),
+                        ),
+                        style = VerreType.monoSm.tabular,
+                        color = c.mutedForeground,
+                    )
+                }
+                val last = usage?.lastTurn
+                if (last != null && (last.input != null || last.output != null)) {
+                    Text(
+                        text = s.itemTurnTokens(
+                            formatTokens(last.input ?: 0UL),
+                            formatTokens(last.output ?: 0UL),
+                        ),
+                        style = VerreType.xs.tabular,
+                        color = c.mutedForeground,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RateLimitsChip(
+    rateLimits: List<FfiRateLimit>,
+    agent: FfiAgentInfo?,
+    usage: FfiThreadUsage?,
+) {
+    val c = VerrePalette.colors
+    val s = VerreL10n.strings
+    var open by remember { mutableStateOf(false) }
+
+    val shownLimits = remember(rateLimits) { headlineLimits(rateLimits) }
+    val allLabels = remember(rateLimits) { rateLimits.map { it.label } }
+    val hiddenCount = (rateLimits.size - shownLimits.size).coerceAtLeast(0)
+
+    val external = agent?.rateLimitsExternal == true
+    val fromLiveThread = !external && !usage?.rateLimits.isNullOrEmpty()
+    val updatedAt = if (fromLiveThread) null else agent?.rateLimitsUpdatedAt
+    val sourceLabel = if (external) agent?.rateLimitsSource else null
+    val providerLabel = if (!external) agent?.provider else null
+
+    Box {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(VerreRadius.sm))
+                .clickable { open = true }
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (rl in shownLimits) {
+                val used = rl.usedPercent.coerceIn(0.0, 100.0)
+                val remaining = (100.0 - used).coerceIn(0.0, 100.0).roundToInt()
+                val shortLabel = shortLimitLabel(rl.label, allLabels)
+                val (fill, valColor) = when {
+                    used >= 100.0 -> c.danger to c.danger
+                    used >= 80.0 -> c.warning to c.warningFg
+                    else -> c.rateFillFg to c.foreground.copy(alpha = 0.84f)
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Text(shortLabel, style = VerreType.xs, color = c.mutedForeground)
+                    Canvas(modifier = Modifier.width(22.dp).height(6.dp)) {
+                        val barH = 3.5.dp.toPx()
+                        val y = (size.height - barH) / 2f
+                        drawRoundRect(
+                            color = c.rateTrackBg,
+                            topLeft = Offset(0f, y),
+                            size = Size(size.width, barH),
+                            cornerRadius = CornerRadius(barH / 2f, barH / 2f),
+                        )
+                        if (remaining > 0) {
+                            val fw = (size.width * (remaining / 100f)).coerceAtLeast(3.dp.toPx())
+                            drawRoundRect(
+                                color = fill,
+                                topLeft = Offset(0f, y),
+                                size = Size(fw, barH),
+                                cornerRadius = CornerRadius(barH / 2f, barH / 2f),
+                            )
+                        }
+                    }
+                    Text("$remaining%", style = VerreType.xs.tabular, color = valColor)
+                }
+            }
+            if (hiddenCount > 0) {
+                Text(
+                    text = "+$hiddenCount",
+                    style = VerreType.xs.tabular,
+                    color = c.mutedForeground,
+                )
+            }
+        }
+
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            containerColor = c.surface,
+        ) {
+            val nowMs = remember(open, rateLimits) { System.currentTimeMillis() }
+            Column(
+                modifier = Modifier
+                    .widthIn(min = 280.dp, max = 350.dp)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = s.usageLimitsTitle,
+                        style = VerreType.smMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = c.foreground,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = rateLimits.size.toString(),
+                        style = VerreType.xs.tabular,
+                        color = c.mutedForeground,
+                    )
+                }
+                HorizontalDivider(color = c.border)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 300.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    for (rl in rateLimits) {
                         val used = rl.usedPercent.coerceIn(0.0, 100.0)
+                        val usedInt = used.roundToInt()
                         val remaining = (100.0 - used).coerceIn(0.0, 100.0).roundToInt()
-                        val shortLabel = shortLimitLabel(rl.label, allLabels)
                         val (fill, valColor) = when {
                             used >= 100.0 -> c.danger to c.danger
                             used >= 80.0 -> c.warning to c.warningFg
-                            else -> c.rateFillFg to c.foreground.copy(alpha = 0.84f)
+                            else -> c.rateFillFg to c.foreground.copy(alpha = 0.88f)
                         }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Text(shortLabel, style = VerreType.xs, color = c.mutedForeground)
-                            Canvas(modifier = Modifier.width(22.dp).height(6.dp)) {
-                                val barH = 3.5.dp.toPx()
-                                val y = (size.height - barH) / 2f
-                                drawRoundRect(
-                                    color = c.rateTrackBg,
-                                    topLeft = Offset(0f, y),
-                                    size = Size(size.width, barH),
-                                    cornerRadius = CornerRadius(barH / 2f, barH / 2f),
+                        val resetText = formatRateLimitReset(rl.resetsAt, nowMs, s)
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = rl.label,
+                                    style = VerreType.sm,
+                                    color = c.foreground,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
-                                if (remaining > 0) {
-                                    val fw = (size.width * (remaining / 100f)).coerceAtLeast(3.dp.toPx())
+                                Canvas(modifier = Modifier.width(44.dp).height(6.dp)) {
+                                    val barH = 3.5.dp.toPx()
+                                    val y = (size.height - barH) / 2f
                                     drawRoundRect(
-                                        color = fill,
+                                        color = c.rateTrackBg,
                                         topLeft = Offset(0f, y),
-                                        size = Size(fw, barH),
+                                        size = Size(size.width, barH),
                                         cornerRadius = CornerRadius(barH / 2f, barH / 2f),
+                                    )
+                                    if (remaining > 0) {
+                                        val fw = (size.width * (remaining / 100f)).coerceAtLeast(3.dp.toPx())
+                                        drawRoundRect(
+                                            color = fill,
+                                            topLeft = Offset(0f, y),
+                                            size = Size(fw, barH),
+                                            cornerRadius = CornerRadius(barH / 2f, barH / 2f),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = s.usageRemaining(remaining),
+                                    style = VerreType.xs.tabular.copy(fontWeight = FontWeight.Medium),
+                                    color = valColor,
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = s.usageUsed(usedInt),
+                                    style = VerreType.xs.tabular,
+                                    color = c.mutedForeground,
+                                )
+                                if (resetText != null) {
+                                    Text(
+                                        text = resetText,
+                                        style = VerreType.xs.tabular,
+                                        color = c.mutedForeground,
                                     )
                                 }
                             }
-                            Text("$remaining%", style = VerreType.xs.tabular, color = valColor)
+                            rl.detail?.takeIf { it.isNotBlank() }?.let { detail ->
+                                Text(
+                                    text = detail,
+                                    style = VerreType.xs,
+                                    color = c.mutedForeground.copy(alpha = 0.85f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+                val ageText = formatSnapshotAge(updatedAt, nowMs, s)
+                val metaLines = listOfNotNull(
+                    sourceLabel?.takeIf { it.isNotBlank() },
+                    ageText,
+                    if (sourceLabel.isNullOrBlank() && !providerLabel.isNullOrBlank()) s.usageRoutedVia(providerLabel) else null,
+                )
+                if (metaLines.isNotEmpty()) {
+                    HorizontalDivider(color = c.border)
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        for (line in metaLines) {
+                            Text(line, style = VerreType.xs, color = c.mutedForeground)
                         }
                     }
                 }

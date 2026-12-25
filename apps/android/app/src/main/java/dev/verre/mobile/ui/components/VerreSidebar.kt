@@ -1,9 +1,12 @@
 package dev.verre.mobile.ui.components
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,6 +65,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -81,6 +87,7 @@ import dev.verre.mobile.ui.theme.VerrePalette
 import dev.verre.mobile.ui.theme.VerreRadius
 import dev.verre.mobile.ui.theme.VerreType
 import dev.verre.mobile.ui.theme.tabular
+import kotlin.math.roundToInt
 
 /**
  * Exact 1:1 Jetpack Compose port of `verre-remote/apps/desktop/src/ui/sidebar.rs`.
@@ -988,9 +995,10 @@ private fun SidebarFooter(
                 onDismissRequest = { usageOpen = false },
                 containerColor = c.surface,
             ) {
+                val nowMs = remember(usageOpen, agents) { System.currentTimeMillis() }
                 Column(
                     modifier = Modifier
-                        .widthIn(min = 240.dp, max = 290.dp)
+                        .widthIn(min = 280.dp, max = 340.dp)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -1007,35 +1015,94 @@ private fun SidebarFooter(
                             color = c.mutedForeground,
                         )
                     } else {
-                        for (agent in withLimits) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    VerreAgentBadge(agentId = agent.id, size = 14.dp)
-                                    Text(agent.name, style = VerreType.smMedium, color = c.foreground)
-                                }
-                                for (rl in agent.rateLimits) {
-                                    val pct = rl.usedPercent.coerceIn(0.0, 100.0)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 340.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            withLimits.forEachIndexed { idx, agent ->
+                                if (idx > 0) HorizontalDivider(color = c.border)
+                                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
-                                        Text(
-                                            text = rl.label,
-                                            style = VerreType.sm,
-                                            color = c.mutedForeground,
-                                            modifier = Modifier.weight(1f),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = "${pct.toInt()}%",
-                                            style = VerreType.monoSm.tabular,
-                                            color = c.foreground,
-                                        )
+                                        VerreAgentBadge(agentId = agent.id, size = 14.dp)
+                                        Text(agent.name, style = VerreType.smMedium, color = c.foreground, modifier = Modifier.weight(1f))
+                                        val ageText = formatSnapshotAge(agent.rateLimitsUpdatedAt, nowMs, s)
+                                        if (ageText != null) {
+                                            Text(ageText, style = VerreType.xs, color = c.mutedForeground)
+                                        }
+                                    }
+                                    for (rl in agent.rateLimits) {
+                                        val used = rl.usedPercent.coerceIn(0.0, 100.0)
+                                        val remaining = (100.0 - used).coerceIn(0.0, 100.0).roundToInt()
+                                        val (fill, valColor) = when {
+                                            used >= 100.0 -> c.danger to c.danger
+                                            used >= 80.0 -> c.warning to c.warningFg
+                                            else -> c.rateFillFg to c.foreground.copy(alpha = 0.88f)
+                                        }
+                                        val resetText = formatRateLimitReset(rl.resetsAt, nowMs, s)
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                Text(
+                                                    text = rl.label,
+                                                    style = VerreType.sm,
+                                                    color = c.mutedForeground,
+                                                    modifier = Modifier.weight(1f),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Canvas(modifier = Modifier.width(38.dp).height(6.dp)) {
+                                                    val barH = 3.5.dp.toPx()
+                                                    val y = (size.height - barH) / 2f
+                                                    drawRoundRect(
+                                                        color = c.rateTrackBg,
+                                                        topLeft = Offset(0f, y),
+                                                        size = Size(size.width, barH),
+                                                        cornerRadius = CornerRadius(barH / 2f, barH / 2f),
+                                                    )
+                                                    if (remaining > 0) {
+                                                        val fw = (size.width * (remaining / 100f)).coerceAtLeast(3.dp.toPx())
+                                                        drawRoundRect(
+                                                            color = fill,
+                                                            topLeft = Offset(0f, y),
+                                                            size = Size(fw, barH),
+                                                            cornerRadius = CornerRadius(barH / 2f, barH / 2f),
+                                                        )
+                                                    }
+                                                }
+                                                Text(
+                                                    text = s.usageRemaining(remaining),
+                                                    style = VerreType.xs.tabular.copy(fontWeight = FontWeight.Medium),
+                                                    color = valColor,
+                                                )
+                                            }
+                                            if (resetText != null || !rl.detail.isNullOrBlank()) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                ) {
+                                                    Text(
+                                                        text = rl.detail.orEmpty(),
+                                                        style = VerreType.xs,
+                                                        color = c.mutedForeground.copy(alpha = 0.8f),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                    if (resetText != null) {
+                                                        Text(resetText, style = VerreType.xs.tabular, color = c.mutedForeground)
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

@@ -3,10 +3,13 @@ package dev.verre.mobile.ui.components
 import dev.verre.mobile.ffi.FfiConfigCategory
 import dev.verre.mobile.ffi.FfiConfigChoice
 import dev.verre.mobile.ffi.FfiConfigOption
+import dev.verre.mobile.ffi.FfiItemKind
 import dev.verre.mobile.ffi.FfiRateLimit
 import dev.verre.mobile.ffi.FfiSlashCommand
 import dev.verre.mobile.ffi.FfiThreadStatus
 import dev.verre.mobile.ffi.FfiThreadUsage
+import dev.verre.mobile.ffi.FfiTimelineItem
+import dev.verre.mobile.ffi.FfiTokenUsage
 import dev.verre.mobile.ui.theme.VerreStrings
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -256,22 +259,85 @@ fun partitionOptions(
 }
 
 data class ContextMeterStats(
-    val percent: Int,
-    val tokens: Pair<ULong, ULong>?,
+    val percent: Int?,
+    val usedTokens: ULong?,
+    val windowTokens: ULong?,
 )
 
-fun contextMeterStats(usage: FfiThreadUsage?): ContextMeterStats? {
-    val last = usage?.lastTurn ?: return null
-    val used = last.contextUsed
-    val window = last.contextWindow ?: usage.total?.contextWindow
-    if (used != null && window != null && used > 0UL && window > 0UL) {
-        val ratio = (used.toDouble() / window.toDouble()).coerceIn(0.0, 1.0)
-        val percent = (ratio * 100.0).roundToInt()
-        return ContextMeterStats(percent = percent, tokens = used to window)
+fun contextMeterStats(
+    usage: FfiThreadUsage?,
+    items: List<FfiTimelineItem> = emptyList(),
+): ContextMeterStats? {
+    val turnFallback: FfiTokenUsage? = if (usage?.lastTurn == null) {
+        items.asReversed().firstNotNullOfOrNull { (it.kind as? FfiItemKind.TurnEnd)?.usage }
+    } else null
+    val last = usage?.lastTurn ?: turnFallback ?: usage?.total ?: return null
+    val window = last.contextWindow?.takeIf { it > 0UL }
+        ?: usage?.total?.contextWindow?.takeIf { it > 0UL }
+    val explicitUsed = last.contextUsed?.takeIf { it > 0UL }
+    val fallbackInput = last.input?.takeIf { it > 0UL }
+
+    if (explicitUsed != null && window != null) {
+        val ratio = (explicitUsed.toDouble() / window.toDouble()).coerceIn(0.0, 1.0)
+        return ContextMeterStats(
+            percent = (ratio * 100.0).roundToInt(),
+            usedTokens = explicitUsed,
+            windowTokens = window,
+        )
     }
-    return last.contextPercent?.let { pct ->
-        ContextMeterStats(percent = pct.toInt().coerceIn(0, 100), tokens = null)
+    last.contextPercent?.let { pct ->
+        return ContextMeterStats(
+            percent = pct.toInt().coerceIn(0, 100),
+            usedTokens = explicitUsed ?: fallbackInput,
+            windowTokens = window,
+        )
     }
+    if (fallbackInput != null && window != null) {
+        val ratio = (fallbackInput.toDouble() / window.toDouble()).coerceIn(0.0, 1.0)
+        return ContextMeterStats(
+            percent = (ratio * 100.0).roundToInt(),
+            usedTokens = fallbackInput,
+            windowTokens = window,
+        )
+    }
+    val usedOnly = explicitUsed ?: fallbackInput
+    if (usedOnly != null) {
+        return ContextMeterStats(
+            percent = null,
+            usedTokens = usedOnly,
+            windowTokens = window,
+        )
+    }
+    return null
+}
+
+fun formatDurationSpan(ms: Long, isZh: Boolean): String {
+    val minutes = ((ms.coerceAtLeast(0L) + 30_000L) / 60_000L).coerceAtLeast(1L)
+    return if (isZh) {
+        when {
+            minutes < 60L -> "${minutes}分钟"
+            minutes < 24L * 60L -> "${(minutes + 30L) / 60L}小时"
+            else -> "${(minutes + 720L) / (24L * 60L)}天"
+        }
+    } else {
+        when {
+            minutes < 60L -> "${minutes}m"
+            minutes < 24L * 60L -> "${(minutes + 30L) / 60L}h"
+            else -> "${(minutes + 720L) / (24L * 60L)}d"
+        }
+    }
+}
+
+fun formatRateLimitReset(resetsAtMs: Long?, nowMs: Long, s: VerreStrings): String? {
+    if (resetsAtMs == null) return null
+    if (resetsAtMs <= nowMs) return s.usageResetDone
+    return s.usageResetsIn(formatDurationSpan(resetsAtMs - nowMs, s.isZh))
+}
+
+fun formatSnapshotAge(updatedAtMs: Long?, nowMs: Long, s: VerreStrings): String? {
+    if (updatedAtMs == null) return null
+    val age = (nowMs - updatedAtMs).coerceAtLeast(0L)
+    return if (age < 60_000L) s.usageUpdatedNow else s.usageUpdatedAgo(formatDurationSpan(age, s.isZh))
 }
 
 fun headlineLimits(limits: List<FfiRateLimit>): List<FfiRateLimit> {

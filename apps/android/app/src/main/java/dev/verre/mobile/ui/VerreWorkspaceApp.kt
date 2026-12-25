@@ -1184,6 +1184,7 @@ fun VerreWorkspaceApp(
                                         commands = effectiveCommands,
                                         queue = tl.queue,
                                         usage = tl.usage,
+                                        timelineItems = tl.items,
                                         rateLimits = rateLimits,
                                         hasCwd = tl.thread.cwd != null,
                                         voiceReady = uiState.voiceStatus?.ready == true,
