@@ -26,8 +26,10 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Terminal
@@ -71,6 +73,8 @@ fun WorkspaceHeader(
     creatingNewThread: Boolean,
     activeThread: FfiThreadSummary?,
     threadAgent: FfiAgentInfo?,
+    isUnread: Boolean,
+    isAttaching: Boolean,
     hasTimelineItems: Boolean,
     quickChatDirs: List<String>,
     canManageHost: Boolean,
@@ -85,6 +89,7 @@ fun WorkspaceHeader(
     onRenameSave: () -> Unit,
     onRenameCancel: () -> Unit,
     onStartRename: () -> Unit,
+    onToggleUnread: () -> Unit,
     onTogglePin: () -> Unit,
     onToggleArchive: () -> Unit,
     onOpenFind: () -> Unit,
@@ -96,6 +101,7 @@ fun WorkspaceHeader(
     onExportMarkdown: () -> Unit,
     onCopySessionId: () -> Unit,
     onReleaseSession: () -> Unit,
+    onAttachSession: () -> Unit,
     onClearError: (String) -> Unit,
     onDeleteThread: () -> Unit,
 ) {
@@ -212,13 +218,18 @@ fun WorkspaceHeader(
                         modifier = Modifier.weight(1f),
                     )
 
-                    if (activeThread.status != FfiThreadStatus.IDLE) {
-                        val tone = when (activeThread.status) {
-                            FfiThreadStatus.AWAITING_INPUT -> VerreBadgeTone.Warning
-                            FfiThreadStatus.ERROR -> VerreBadgeTone.Danger
+                    if (activeThread.status != FfiThreadStatus.IDLE || activeThread.openQuestion) {
+                        val tone = when {
+                            activeThread.status == FfiThreadStatus.AWAITING_INPUT || activeThread.openQuestion -> VerreBadgeTone.Warning
+                            activeThread.status == FfiThreadStatus.ERROR -> VerreBadgeTone.Danger
                             else -> VerreBadgeTone.Primary
                         }
-                        VerreBadge(text = statusLabel(activeThread.status, s), tone = tone)
+                        val label = if (activeThread.status == FfiThreadStatus.IDLE && activeThread.openQuestion) {
+                            s.statusAwaitingInput
+                        } else {
+                            statusLabel(activeThread.status, s)
+                        }
+                        VerreBadge(text = label, tone = tone)
                     }
 
                     // Calm icon-only right actions: [Git] [Files] [Side?] [•••]
@@ -278,6 +289,23 @@ fun WorkspaceHeader(
                                     onStartRename()
                                 },
                             )
+                            if (!activeThread.archived) {
+                                DropdownMenuItem(
+                                    text = { Text(if (isUnread) s.threadMarkRead else s.threadMarkUnread, style = VerreType.sm, color = c.foreground) },
+                                    leadingIcon = {
+                                        Icon(
+                                            if (isUnread) Icons.Outlined.Check else Icons.Outlined.RadioButtonUnchecked,
+                                            null,
+                                            tint = c.mutedForeground,
+                                            modifier = Modifier.size(15.dp),
+                                        )
+                                    },
+                                    onClick = {
+                                        moreOpen = false
+                                        onToggleUnread()
+                                    },
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text(if (activeThread.pinned) s.headerUnpin else s.headerPin, style = VerreType.sm, color = c.foreground) },
                                 leadingIcon = { Icon(Icons.Outlined.PushPin, null, tint = c.mutedForeground, modifier = Modifier.size(15.dp)) },
@@ -396,6 +424,22 @@ fun WorkspaceHeader(
                                     onClick = {
                                         moreOpen = false
                                         onReleaseSession()
+                                    },
+                                )
+                            } else if (activeThread.resumable && !activeThread.archived) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (isAttaching) s.threadResumingSession else s.threadResumeSession,
+                                            style = VerreType.sm,
+                                            color = if (isAttaching) c.mutedForeground else c.foreground,
+                                        )
+                                    },
+                                    leadingIcon = { Icon(Icons.Outlined.PlayArrow, null, tint = c.mutedForeground, modifier = Modifier.size(15.dp)) },
+                                    enabled = !isAttaching,
+                                    onClick = {
+                                        moreOpen = false
+                                        onAttachSession()
                                     },
                                 )
                             }

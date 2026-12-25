@@ -99,6 +99,7 @@ data class VerreStrings(
     val composerRefreshAgents: String,
     val remoteAddFolderLocal: String,
     // Timeline
+    val timelineLoadEarlier: String,
     val timelineLoadingEarlier: String,
     val timelineRetryEarlier: String,
     val timelineJumpLatest: String,
@@ -112,13 +113,17 @@ data class VerreStrings(
     val timelineViewChild: String,
     val timelinePlan: String,
     val timelineActionNeeded: String,
+    val timelineOpenQuestion: String,
     val timelineCancelled: String,
+    val timelineTimedOut: String,
+    val timelineLoadingToolOutput: String,
     val timelineSubmitAnswers: String,
     val timelineAnswerPlaceholder: String,
     val timelineWorking: String,
     val itemSubagent: String,
     // Composer
     val composerCancelQueuedTooltip: String,
+    val composerCancelSend: String,
     val composerCheckStatus: String,
     val composerSendAnyway: String,
     val composerDismiss: String,
@@ -199,6 +204,7 @@ data class VerreStrings(
     val sideAsk: String,
     val sideClear: String,
     val sideEmpty: String,
+    val sideSeparate: String,
     val sideCommand: String,
     val sideTextOnly: String,
     val sideUnsupported: String,
@@ -260,6 +266,11 @@ data class VerreStrings(
     val threadExportMarkdown: String,
     val threadCopyId: String,
     val threadCopiedId: String,
+    val threadMarkUnread: String,
+    val threadMarkRead: String,
+    val threadResumeSession: String,
+    val threadResumingSession: String,
+    val threadSessionResumed: String,
     val threadDelete: String,
     val threadDeleteTitle: String,
     val threadDeleteConfirm: String,
@@ -291,10 +302,17 @@ data class VerreStrings(
     fun timelineDelegatedTo(agent: String) = if (isZh) "委派给 $agent" else "Delegated to $agent"
     fun timelineApproved(id: String) = if (isZh) "已批准（$id）" else "Approved ($id)"
     fun timelineAnswered(count: Int) = if (isZh) "已回答（$count 项）" else "Answered ($count item(s))"
+    fun timelineAutoDenyIn(time: String) = if (isZh) "$time 后自动拒绝" else "Auto-deny in $time"
     fun itemRawTool(name: String) = if (isZh) "原始数据（$name）" else "Raw ($name)"
+    fun itemTurnStarted(time: String) = if (isZh) "开始于 $time" else "Started $time"
+    fun itemTurnThinking(duration: String) = if (isZh) "思考耗时 $duration" else "Thought for $duration"
     fun itemTurnTokens(input: String, output: String) =
         if (isZh) "$input 输入 · $output 输出" else "$input in · $output out"
     fun composerQueued(count: Int) = if (isZh) "排队中（$count）" else "Queued ($count)"
+    fun composerQueueHeld(count: Int) = if (isZh) "将在下次发送时发出（$count）" else "Will send next ($count)"
+    fun composerLeavesThread(name: String) =
+        if (isZh) "/$name 会切换至其他会话，当前会话不支持执行此命令。"
+        else "/$name switches sessions and is not supported inside this thread."
     fun composerDeliveryUnconfirmed(reason: String) =
         if (isZh) "发送状态未确认：$reason" else "Delivery unconfirmed: $reason"
     fun composerUnknownCommand(name: String) =
@@ -411,6 +429,7 @@ val ZhVerreStrings = VerreStrings(
     composerNeedsSignIn = "需要登录",
     composerRefreshAgents = "刷新 Agent",
     remoteAddFolderLocal = "需要主机管理权限配对码才能添加远程主机目录",
+    timelineLoadEarlier = "加载更早消息",
     timelineLoadingEarlier = "正在加载更早消息…",
     timelineRetryEarlier = "重试",
     timelineJumpLatest = "回到最新",
@@ -424,12 +443,16 @@ val ZhVerreStrings = VerreStrings(
     timelineViewChild = "查看 →",
     timelinePlan = "执行计划",
     timelineActionNeeded = "需要确认",
+    timelineOpenQuestion = "待回答问题",
     timelineCancelled = "已取消",
+    timelineTimedOut = "已超时",
+    timelineLoadingToolOutput = "正在加载输出…",
     timelineSubmitAnswers = "提交回答",
     timelineAnswerPlaceholder = "输入你的回答…",
     timelineWorking = "正在处理…",
     itemSubagent = "子代理",
     composerCancelQueuedTooltip = "取消排队消息",
+    composerCancelSend = "取消发送",
     composerCheckStatus = "检查状态",
     composerSendAnyway = "仍然发送",
     composerDismiss = "忽略",
@@ -507,6 +530,7 @@ val ZhVerreStrings = VerreStrings(
     sideAsk = "提问",
     sideClear = "清空",
     sideEmpty = "回答会用到这个对话的上下文，但不会写进对话。",
+    sideSeparate = "每次旁问都会独立执行，不会保留此前旁问的上下文。",
     sideCommand = "旁问一句，不打断当前任务",
     sideTextOnly = "旁问只支持文字。",
     sideUnsupported = "当前会话或 Agent 不支持旁问。",
@@ -564,6 +588,11 @@ val ZhVerreStrings = VerreStrings(
     threadExportMarkdown = "分享 / 导出 Markdown",
     threadCopyId = "复制会话 ID",
     threadCopiedId = "已复制会话 ID",
+    threadMarkUnread = "标为未读",
+    threadMarkRead = "标为已读",
+    threadResumeSession = "恢复会话",
+    threadResumingSession = "正在恢复会话…",
+    threadSessionResumed = "已在远程主机恢复会话",
     threadDelete = "删除对话…",
     threadDeleteTitle = "永久删除这个对话？",
     threadDeleteConfirm = "删除",
@@ -656,6 +685,7 @@ val EnVerreStrings = VerreStrings(
     composerNeedsSignIn = "Sign in required",
     composerRefreshAgents = "Refresh agents",
     remoteAddFolderLocal = "Adding host folders requires a Host Management pairing code",
+    timelineLoadEarlier = "Load earlier messages",
     timelineLoadingEarlier = "Loading earlier messages…",
     timelineRetryEarlier = "Retry",
     timelineJumpLatest = "Jump to latest",
@@ -669,12 +699,16 @@ val EnVerreStrings = VerreStrings(
     timelineViewChild = "View →",
     timelinePlan = "Plan",
     timelineActionNeeded = "Action needed",
+    timelineOpenQuestion = "Open question",
     timelineCancelled = "Cancelled",
+    timelineTimedOut = "Timed out",
+    timelineLoadingToolOutput = "Loading output…",
     timelineSubmitAnswers = "Submit answers",
     timelineAnswerPlaceholder = "Type your answer…",
     timelineWorking = "Working…",
     itemSubagent = "Subagent",
     composerCancelQueuedTooltip = "Cancel queued message",
+    composerCancelSend = "Cancel send",
     composerCheckStatus = "Check status",
     composerSendAnyway = "Send anyway",
     composerDismiss = "Dismiss",
@@ -752,6 +786,7 @@ val EnVerreStrings = VerreStrings(
     sideAsk = "Ask",
     sideClear = "Clear",
     sideEmpty = "Answers use the context of this conversation and stay out of it.",
+    sideSeparate = "Each side question starts separately and does not see earlier side answers.",
     sideCommand = "Ask a side question without interrupting",
     sideTextOnly = "Side questions accept text only.",
     sideUnsupported = "This agent does not support side questions on this session.",
@@ -809,6 +844,11 @@ val EnVerreStrings = VerreStrings(
     threadExportMarkdown = "Share / Export Markdown",
     threadCopyId = "Copy session id",
     threadCopiedId = "Copied session ID",
+    threadMarkUnread = "Mark unread",
+    threadMarkRead = "Mark read",
+    threadResumeSession = "Resume session",
+    threadResumingSession = "Resuming session…",
+    threadSessionResumed = "Session resumed on remote host",
     threadDelete = "Delete…",
     threadDeleteTitle = "Delete this conversation for good?",
     threadDeleteConfirm = "Delete",

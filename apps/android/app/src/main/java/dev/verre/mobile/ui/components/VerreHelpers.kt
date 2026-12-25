@@ -40,6 +40,13 @@ fun formatRelativeTime(tsMs: Long, nowMs: Long, isZh: Boolean): String {
     }
 }
 
+fun formatCountdownMs(ms: Long): String {
+    val secs = ((ms.coerceAtLeast(0L) + 999L) / 1000L)
+    val mins = secs / 60L
+    val rem = secs % 60L
+    return if (mins > 0L) String.format(Locale.US, "%d:%02d", mins, rem) else "${rem}s"
+}
+
 fun formatDurationMs(ms: ULong): String {
     val v = ms.toLong()
     return when {
@@ -248,14 +255,23 @@ fun partitionOptions(
     return primary to extra
 }
 
-fun contextMeterStats(usage: FfiThreadUsage?): Triple<ULong, ULong, Int>? {
-    if (usage == null) return null
-    val used = usage.lastTurn?.contextUsed ?: usage.lastTurn?.input ?: return null
-    val window = usage.lastTurn?.contextWindow ?: usage.total?.contextWindow ?: return null
-    if (used == 0UL || window == 0UL) return null
-    val ratio = (used.toDouble() / window.toDouble()).coerceIn(0.0, 1.0)
-    val percent = (ratio * 100.0).roundToInt()
-    return Triple(used, window, percent)
+data class ContextMeterStats(
+    val percent: Int,
+    val tokens: Pair<ULong, ULong>?,
+)
+
+fun contextMeterStats(usage: FfiThreadUsage?): ContextMeterStats? {
+    val last = usage?.lastTurn ?: return null
+    val used = last.contextUsed
+    val window = last.contextWindow ?: usage.total?.contextWindow
+    if (used != null && window != null && used > 0UL && window > 0UL) {
+        val ratio = (used.toDouble() / window.toDouble()).coerceIn(0.0, 1.0)
+        val percent = (ratio * 100.0).roundToInt()
+        return ContextMeterStats(percent = percent, tokens = used to window)
+    }
+    return last.contextPercent?.let { pct ->
+        ContextMeterStats(percent = pct.toInt().coerceIn(0, 100), tokens = null)
+    }
 }
 
 fun headlineLimits(limits: List<FfiRateLimit>): List<FfiRateLimit> {
@@ -340,6 +356,18 @@ fun slashCommandQuery(draft: String): String? {
     val rest = trimmed.substring(1)
     if (rest.any { it.isWhitespace() }) return null
     return rest
+}
+
+fun leavingSlashCommand(draft: String, commands: List<FfiSlashCommand>): String? {
+    val trimmed = draft.trimStart()
+    if (!trimmed.startsWith('/')) return null
+    val rest = trimmed.substring(1)
+    val name = rest.split(Regex("\\s+")).firstOrNull()?.takeIf { it.isNotEmpty() && !it.contains('/') }
+        ?: return null
+    val matches = commands.any { cmd ->
+        cmd.leavesThread && if (cmd.native) cmd.name == name else cmd.name.equals(name, ignoreCase = true)
+    }
+    return if (matches) name else null
 }
 
 fun unrecognizedSlashCommand(draft: String, commands: List<FfiSlashCommand>): String? {

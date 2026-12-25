@@ -484,6 +484,47 @@ fun VerreMarkdown(
     }
 }
 
+enum class DiffLineKind { Header, Hunk, Add, Del, Context }
+
+/**
+ * Classifies each line in a unified diff without mistaking changed lines starting with
+ * `+++` or `---` inside a hunk for file headers (matching Verre commit b861274 / verre-remote).
+ */
+fun classifyUnifiedDiffLines(diffText: String): List<Pair<DiffLineKind, String>> {
+    val lines = diffText.lines()
+    val hasHunk = lines.any { it.startsWith("@@") }
+    var inHunk = false
+    val out = ArrayList<Pair<DiffLineKind, String>>(lines.size)
+    for (line in lines) {
+        if (!hasHunk) {
+            val kind = when {
+                line.startsWith('+') -> DiffLineKind.Add
+                line.startsWith('-') -> DiffLineKind.Del
+                else -> DiffLineKind.Context
+            }
+            out.add(kind to line)
+            continue
+        }
+        when {
+            line.startsWith("diff --git") -> {
+                inHunk = false
+                out.add(DiffLineKind.Header to line)
+            }
+            line.startsWith("@@") -> {
+                inHunk = true
+                out.add(DiffLineKind.Hunk to line)
+            }
+            !inHunk && (line.startsWith("--- ") || line.startsWith("+++ ") || line.startsWith("index ")) -> {
+                out.add(DiffLineKind.Header to line)
+            }
+            line.startsWith('+') -> out.add(DiffLineKind.Add to line)
+            line.startsWith('-') -> out.add(DiffLineKind.Del to line)
+            else -> out.add(DiffLineKind.Context to line)
+        }
+    }
+    return out
+}
+
 /**
  * Exact 1:1 visual port of `verre-remote/apps/desktop/src/markdown.rs::render_unified_diff`.
  */
@@ -494,9 +535,9 @@ fun VerreUnifiedDiff(
     maxLines: Int = 220,
 ) {
     val c = VerrePalette.colors
-    val lines = remember(diffText) { diffText.lines() }
-    val shown = if (lines.size > maxLines) lines.take(maxLines) else lines
-    val truncatedCount = (lines.size - shown.size).coerceAtLeast(0)
+    val classified = remember(diffText) { classifyUnifiedDiffLines(diffText) }
+    val shown = if (classified.size > maxLines) classified.take(maxLines) else classified
+    val truncatedCount = (classified.size - shown.size).coerceAtLeast(0)
 
     SelectionContainer {
         Box(
@@ -505,15 +546,13 @@ fun VerreUnifiedDiff(
                 .horizontalScroll(rememberScrollState()),
         ) {
             Column(modifier = Modifier.width(IntrinsicSize.Max)) {
-                for (line in shown) {
-                    val (bg, fg) = when {
-                        line.startsWith("@@") -> c.diffHunkBg to c.diffHunkFg
-                        line.startsWith("+") && !line.startsWith("+++") -> c.diffAddBg to c.diffAddFg
-                        line.startsWith("-") && !line.startsWith("---") -> c.diffDelBg to c.diffDelFg
-                        line.startsWith("diff ") || line.startsWith("index ") ||
-                            line.startsWith("---") || line.startsWith("+++") ->
-                            Color.Transparent to c.mutedForeground
-                        else -> Color.Transparent to c.foreground
+                for ((kind, line) in shown) {
+                    val (bg, fg) = when (kind) {
+                        DiffLineKind.Hunk -> c.diffHunkBg to c.diffHunkFg
+                        DiffLineKind.Add -> c.diffAddBg to c.diffAddFg
+                        DiffLineKind.Del -> c.diffDelBg to c.diffDelFg
+                        DiffLineKind.Header -> Color.Transparent to c.mutedForeground
+                        DiffLineKind.Context -> Color.Transparent to c.foreground
                     }
                     Text(
                         text = line.ifEmpty { " " },

@@ -70,6 +70,7 @@ import dev.verre.mobile.ffi.FfiFilePreview
 import dev.verre.mobile.ffi.FfiGitDiff
 import dev.verre.mobile.ffi.FfiGitStatus
 import dev.verre.mobile.ffi.FfiRawEntry
+import dev.verre.mobile.ffi.FfiSideAnswer
 import dev.verre.mobile.ui.theme.VerreL10n
 import dev.verre.mobile.ui.theme.VerrePalette
 import dev.verre.mobile.ui.theme.VerreRadius
@@ -85,12 +86,15 @@ fun VerreInspectorDrawer(
     cwd: String?,
     threadId: String?,
     canSideQuestion: Boolean,
+    sideQuestionHistory: Boolean,
     gitStatus: Result<FfiGitStatus>?,
+    gitStatusError: String?,
     selectedDiffPath: String?,
     gitDiff: Result<FfiGitDiff>?,
     fileQuery: String,
     filePreview: Result<FfiFilePreview>?,
     rawEntries: Result<List<FfiRawEntry>>?,
+    persistedSideAnswers: List<FfiSideAnswer>,
     sideQuestions: List<SideQuestionEntry>,
     onSwitchTab: (InspectorTab) -> Unit,
     onClose: () -> Unit,
@@ -109,7 +113,8 @@ fun VerreInspectorDrawer(
 ) {
     val c = VerrePalette.colors
     val s = VerreL10n.strings
-    val showSideTab = canSideQuestion || sideQuestions.isNotEmpty() || activeTab == InspectorTab.Side
+    val hasSideEntries = persistedSideAnswers.isNotEmpty() || sideQuestions.isNotEmpty()
+    val showSideTab = canSideQuestion || hasSideEntries || activeTab == InspectorTab.Side
 
     val tabs = buildList {
         add(InspectorTab.Git to s.drawerTabGit)
@@ -181,6 +186,7 @@ fun VerreInspectorDrawer(
                 InspectorTab.Git -> GitDrawerTab(
                     cwd = cwd,
                     gitStatus = gitStatus,
+                    gitStatusError = gitStatusError,
                     selectedDiffPath = selectedDiffPath,
                     gitDiff = gitDiff,
                     onRefresh = onRefreshGit,
@@ -208,6 +214,8 @@ fun VerreInspectorDrawer(
                 InspectorTab.Side -> SideDrawerTab(
                     threadId = threadId,
                     canSideQuestion = canSideQuestion,
+                    sideQuestionHistory = sideQuestionHistory,
+                    persistedAnswers = persistedSideAnswers,
                     entries = sideQuestions,
                     onAsk = onAskSideQuestion,
                     onClear = onClearSideQuestions,
@@ -222,6 +230,7 @@ fun VerreInspectorDrawer(
 private fun GitDrawerTab(
     cwd: String?,
     gitStatus: Result<FfiGitStatus>?,
+    gitStatusError: String?,
     selectedDiffPath: String?,
     gitDiff: Result<FfiGitDiff>?,
     onRefresh: () -> Unit,
@@ -286,6 +295,11 @@ private fun GitDrawerTab(
                 .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
+            if (gitStatusError != null && statusOk != null) {
+                item(key = "git-refresh-error") {
+                    VerreAlert(text = gitStatusError, tone = VerreAlertTone.Danger)
+                }
+            }
             when {
                 gitStatus == null -> item {
                     Row(
@@ -810,6 +824,8 @@ private fun RawDrawerTab(
 private fun SideDrawerTab(
     threadId: String?,
     canSideQuestion: Boolean,
+    sideQuestionHistory: Boolean,
+    persistedAnswers: List<FfiSideAnswer>,
     entries: List<SideQuestionEntry>,
     onAsk: (String) -> Unit,
     onClear: () -> Unit,
@@ -831,6 +847,11 @@ private fun SideDrawerTab(
     }
 
     val pending = entries.any { it.answer == null && it.error == null }
+    val persistedQuestions = remember(persistedAnswers) { persistedAnswers.mapTo(HashSet()) { it.question } }
+    val localOnlyEntries = remember(entries, persistedQuestions) {
+        entries.filterNot { it.error == null && it.answer != null && it.question in persistedQuestions }
+    }
+    val hasAny = persistedAnswers.isNotEmpty() || localOnlyEntries.isNotEmpty()
 
     Column(
         modifier = Modifier
@@ -846,7 +867,7 @@ private fun SideDrawerTab(
         ) {
             Icon(Icons.Outlined.ChatBubbleOutline, null, tint = c.mutedForeground, modifier = Modifier.size(14.dp))
             Text(s.sideTitle, style = VerreType.smMedium, color = c.foreground, modifier = Modifier.weight(1f))
-            if (entries.isNotEmpty()) {
+            if (hasAny) {
                 VerreIconButton(
                     icon = Icons.Outlined.Delete,
                     contentDescription = s.sideClear,
@@ -866,17 +887,55 @@ private fun SideDrawerTab(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            if (entries.isEmpty()) {
-                item {
-                    Text(
-                        text = if (canSideQuestion) s.sideEmpty else s.sideUnsupported,
-                        style = VerreType.sm,
-                        color = c.mutedForeground,
+            if (!hasAny) {
+                item(key = "side-empty") {
+                    Column(
                         modifier = Modifier.padding(vertical = 24.dp, horizontal = 8.dp),
-                    )
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = if (canSideQuestion) s.sideEmpty else s.sideUnsupported,
+                            style = VerreType.sm,
+                            color = c.mutedForeground,
+                        )
+                        if (canSideQuestion && !sideQuestionHistory) {
+                            Text(
+                                text = s.sideSeparate,
+                                style = VerreType.sm,
+                                color = c.mutedForeground,
+                            )
+                        }
+                    }
                 }
             } else {
-                items(entries, key = { it.id }) { entry ->
+                if (!sideQuestionHistory) {
+                    item(key = "side-separate-hint") {
+                        Text(
+                            text = s.sideSeparate,
+                            style = VerreType.sm,
+                            color = c.mutedForeground,
+                        )
+                    }
+                }
+                items(persistedAnswers, key = { "persisted:${it.id}" }) { entry ->
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            Box(
+                                modifier = Modifier
+                                    .widthIn(max = 280.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(c.userBubbleBg)
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                            ) {
+                                SelectionContainer {
+                                    Text(entry.question, style = VerreType.sm, color = c.userBubbleFg)
+                                }
+                            }
+                        }
+                        VerreMarkdown(text = entry.answer, onToast = onToast)
+                    }
+                }
+                items(localOnlyEntries, key = { "local:${it.id}" }) { entry ->
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             Box(

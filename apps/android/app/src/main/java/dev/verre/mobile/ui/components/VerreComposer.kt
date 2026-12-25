@@ -125,6 +125,7 @@ fun VerreComposer(
     fileSuggestions: List<String>,
     agentMentions: List<FfiMentionTarget>,
     sending: Boolean,
+    inFlightMessageId: String? = null,
     pendingRecovery: PendingSend?,
     agent: FfiAgentInfo?,
     status: FfiThreadStatus?,
@@ -153,6 +154,7 @@ fun VerreComposer(
     onSetOption: (String, String) -> Unit,
     onPrepareNewOptions: () -> Unit,
     onSend: () -> Unit,
+    onCancelSend: () -> Unit = {},
     onInterrupt: () -> Unit,
     onCancelQueued: (String) -> Unit,
     onDismissRecovery: () -> Unit,
@@ -195,7 +197,7 @@ fun VerreComposer(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = s.composerQueued(queue.size),
+                        text = if (isRunning) s.composerQueued(queue.size) else s.composerQueueHeld(queue.size),
                         style = VerreType.xs.copy(fontWeight = FontWeight.SemiBold),
                         color = c.mutedForeground,
                     )
@@ -270,14 +272,21 @@ fun VerreComposer(
             val slashMatches = remember(draft, commands) {
                 val q = slashCommandQuery(draft) ?: return@remember emptyList()
                 val lower = q.lowercase()
-                commands.filter {
-                    lower.isEmpty() ||
-                        it.name.lowercase().contains(lower) ||
-                        it.description?.lowercase()?.contains(lower) == true
-                }.take(8)
+                commands
+                    .filter { !it.leavesThread }
+                    .filter {
+                        lower.isEmpty() ||
+                            it.name.lowercase().contains(lower) ||
+                            it.description?.lowercase()?.contains(lower) == true
+                    }
+                    .take(8)
             }
             val completingSlash = slashMatches.isNotEmpty()
-            if (!completingSlash) {
+            val leavingCmd = remember(draft, commands) { leavingSlashCommand(draft, commands) }
+            val sendBlockedByCommand = leavingCmd != null
+            if (leavingCmd != null) {
+                VerreAlert(text = s.composerLeavesThread(leavingCmd), tone = VerreAlertTone.Warning)
+            } else if (!completingSlash) {
                 val unknownCmd = remember(draft, commands) { unrecognizedSlashCommand(draft, commands) }
                 if (unknownCmd != null) {
                     VerreAlert(text = s.composerUnknownCommand(unknownCmd), tone = VerreAlertTone.Warning)
@@ -598,8 +607,9 @@ fun VerreComposer(
                             )
                         }
 
-                        // Right-side circular stop & send buttons (38dp thumb-friendly touch target)
-                        if (isRunning) {
+                        // Right-side circular stop / cancel-send & send buttons (38dp thumb-friendly touch target)
+                        val canCancelSend = sending && inFlightMessageId != null
+                        if (canCancelSend || isRunning) {
                             Box(
                                 modifier = Modifier
                                     .size(38.dp)
@@ -607,7 +617,7 @@ fun VerreComposer(
                                     .background(c.danger)
                                     .clickable {
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        onInterrupt()
+                                        if (canCancelSend) onCancelSend() else onInterrupt()
                                     },
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -620,8 +630,8 @@ fun VerreComposer(
                             }
                         }
 
-                        if (!isRunning || canSend) {
-                            val ready = connected && canSend && !sending
+                        if ((!isRunning && !canCancelSend) || canSend) {
+                            val ready = connected && canSend && !sending && !sendBlockedByCommand
                             val bg = if (ready) c.accent else c.sendIdleBg
                             val fg = if (ready) Color.White else c.sendIdleFg
                             Box(
@@ -673,8 +683,8 @@ fun VerreComposer(
                     Spacer(Modifier.weight(1f))
 
                     if (ctxStats != null) {
-                        val (usedTok, winTok, percent) = ctxStats
-                        val ratio = (usedTok.toFloat() / winTok.toFloat()).coerceIn(0f, 1f)
+                        val percent = ctxStats.percent
+                        val ratio = (percent / 100f).coerceIn(0f, 1f)
                         val trackRing = c.mutedForeground.copy(alpha = 0.28f)
                         val (ringColor, valColor) = when {
                             percent >= 90 -> c.danger to c.danger

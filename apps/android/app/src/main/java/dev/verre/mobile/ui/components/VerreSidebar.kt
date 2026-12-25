@@ -25,6 +25,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Dns
@@ -34,7 +36,9 @@ import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
@@ -47,6 +51,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -92,6 +97,8 @@ fun VerreSidebar(
     quickChatDirs: List<String>,
     collapsedProjects: Set<String>,
     threads: List<FfiThreadSummary>,
+    unreadThreads: Set<String>,
+    attachingThreads: Set<String>,
     activeThreadId: String?,
     searchOpen: Boolean,
     searchQuery: String,
@@ -109,6 +116,10 @@ fun VerreSidebar(
     onSelectThread: (String) -> Unit,
     onTogglePinThread: (String, Boolean) -> Unit,
     onToggleArchiveThread: (String, Boolean) -> Unit,
+    onToggleUnreadThread: (String, Boolean) -> Unit,
+    onAttachThread: (String) -> Unit,
+    onCopyThreadMarkdown: (FfiThreadSummary) -> Unit,
+    onCopySessionId: (String) -> Unit,
     onDeleteThread: (FfiThreadSummary) -> Unit,
     onTogglePinProject: (String, Boolean) -> Unit,
     onArchiveProjectThreads: (String) -> Unit,
@@ -336,13 +347,19 @@ fun VerreSidebar(
                         SidebarThreadRow(
                             thread = hit.thread,
                             selected = activeThreadId == hit.thread.id,
+                            unread = hit.thread.id in unreadThreads,
+                            attaching = hit.thread.id in attachingThreads,
                             nowMs = nowMs,
                             snippet = stripMarkTags(hit.snippet),
                             agents = agents,
                             canManageHost = canManageHost,
                             onSelect = { onSelectThread(hit.thread.id) },
+                            onToggleUnread = { onToggleUnreadThread(hit.thread.id, hit.thread.id !in unreadThreads) },
                             onTogglePin = { onTogglePinThread(hit.thread.id, !hit.thread.pinned) },
                             onToggleArchive = { onToggleArchiveThread(hit.thread.id, !hit.thread.archived) },
+                            onAttach = { onAttachThread(hit.thread.id) },
+                            onCopyMarkdown = { onCopyThreadMarkdown(hit.thread) },
+                            onCopySessionId = { onCopySessionId(hit.thread.nativeId) },
                             onDelete = { onDeleteThread(hit.thread) },
                         )
                     }
@@ -384,13 +401,19 @@ fun VerreSidebar(
                         SidebarThreadRow(
                             thread = th,
                             selected = activeThreadId == th.id,
+                            unread = th.id in unreadThreads,
+                            attaching = th.id in attachingThreads,
                             nowMs = nowMs,
                             snippet = null,
                             agents = agents,
                             canManageHost = canManageHost,
                             onSelect = { onSelectThread(th.id) },
+                            onToggleUnread = { onToggleUnreadThread(th.id, th.id !in unreadThreads) },
                             onTogglePin = { onTogglePinThread(th.id, !th.pinned) },
                             onToggleArchive = { onToggleArchiveThread(th.id, !th.archived) },
+                            onAttach = { onAttachThread(th.id) },
+                            onCopyMarkdown = { onCopyThreadMarkdown(th) },
+                            onCopySessionId = { onCopySessionId(th.nativeId) },
                             onDelete = { onDeleteThread(th) },
                         )
                     }
@@ -465,13 +488,19 @@ fun VerreSidebar(
                                     SidebarThreadRow(
                                         thread = th,
                                         selected = activeThreadId == th.id,
+                                        unread = th.id in unreadThreads,
+                                        attaching = th.id in attachingThreads,
                                         nowMs = nowMs,
                                         snippet = null,
                                         agents = agents,
                                         canManageHost = canManageHost,
                                         onSelect = { onSelectThread(th.id) },
+                                        onToggleUnread = { onToggleUnreadThread(th.id, th.id !in unreadThreads) },
                                         onTogglePin = { onTogglePinThread(th.id, !th.pinned) },
                                         onToggleArchive = { onToggleArchiveThread(th.id, !th.archived) },
+                                        onAttach = { onAttachThread(th.id) },
+                                        onCopyMarkdown = { onCopyThreadMarkdown(th) },
+                                        onCopySessionId = { onCopySessionId(th.nativeId) },
                                         onDelete = { onDeleteThread(th) },
                                     )
                                 }
@@ -527,13 +556,19 @@ fun VerreSidebar(
                         SidebarThreadRow(
                             thread = th,
                             selected = activeThreadId == th.id,
+                            unread = th.id in unreadThreads,
+                            attaching = th.id in attachingThreads,
                             nowMs = nowMs,
                             snippet = null,
                             agents = agents,
                             canManageHost = canManageHost,
                             onSelect = { onSelectThread(th.id) },
+                            onToggleUnread = { onToggleUnreadThread(th.id, th.id !in unreadThreads) },
                             onTogglePin = { onTogglePinThread(th.id, !th.pinned) },
                             onToggleArchive = { onToggleArchiveThread(th.id, !th.archived) },
+                            onAttach = { onAttachThread(th.id) },
+                            onCopyMarkdown = { onCopyThreadMarkdown(th) },
+                            onCopySessionId = { onCopySessionId(th.nativeId) },
                             onDelete = { onDeleteThread(th) },
                         )
                     }
@@ -679,13 +714,19 @@ private fun SidebarProjectRow(
 private fun SidebarThreadRow(
     thread: FfiThreadSummary,
     selected: Boolean,
+    unread: Boolean,
+    attaching: Boolean,
     nowMs: Long,
     snippet: String?,
     agents: List<FfiAgentInfo>,
     canManageHost: Boolean,
     onSelect: () -> Unit,
+    onToggleUnread: () -> Unit,
     onTogglePin: () -> Unit,
     onToggleArchive: () -> Unit,
+    onAttach: () -> Unit,
+    onCopyMarkdown: () -> Unit,
+    onCopySessionId: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val c = VerrePalette.colors
@@ -696,6 +737,7 @@ private fun SidebarThreadRow(
     val agentCanDelete = remember(agents, thread.agentId) {
         agents.firstOrNull { it.id == thread.agentId }?.nativeDelete == true
     }
+    val needsInput = thread.status == FfiThreadStatus.AWAITING_INPUT || thread.openQuestion
 
     Box {
         Column(
@@ -719,32 +761,41 @@ private fun SidebarThreadRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {
-                when (thread.status) {
-                    FfiThreadStatus.RUNNING -> VerreSpinner(size = 16.dp, color = c.accent)
-                    FfiThreadStatus.AWAITING_INPUT -> Icon(
+                when {
+                    attaching || thread.status == FfiThreadStatus.RUNNING -> VerreSpinner(size = 16.dp, color = c.accent)
+                    needsInput -> Icon(
                         imageVector = Icons.Outlined.WarningAmber,
                         contentDescription = null,
                         tint = c.warning,
                         modifier = Modifier.size(18.dp),
                     )
-                    FfiThreadStatus.ERROR -> Icon(
+                    thread.status == FfiThreadStatus.ERROR -> Icon(
                         imageVector = Icons.Outlined.ErrorOutline,
                         contentDescription = null,
                         tint = c.danger,
                         modifier = Modifier.size(18.dp),
                     )
-                    FfiThreadStatus.IDLE -> VerreAgentBadge(agentId = thread.agentId, size = 18.dp)
+                    else -> VerreAgentBadge(agentId = thread.agentId, size = 18.dp)
                 }
 
                 val title = thread.title.trim().ifEmpty { s.sidebarUntitled }
                 Text(
                     text = title,
-                    style = if (selected) VerreType.bodyMedium else VerreType.body,
+                    style = if (selected || unread) VerreType.bodyMedium else VerreType.body,
                     color = c.foreground,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+
+                if (unread && !needsInput && thread.status == FfiThreadStatus.IDLE) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(c.accent),
+                    )
+                }
 
                 Text(
                     text = formatRelativeTime(thread.updatedAt, nowMs, s.isZh),
@@ -769,6 +820,29 @@ private fun SidebarThreadRow(
             onDismissRequest = { menuOpen = false },
             containerColor = c.surface,
         ) {
+            if (!thread.archived) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            if (unread) s.threadMarkRead else s.threadMarkUnread,
+                            style = VerreType.sm,
+                            color = c.foreground,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            if (unread) Icons.Outlined.Check else Icons.Outlined.RadioButtonUnchecked,
+                            null,
+                            tint = c.mutedForeground,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    },
+                    onClick = {
+                        menuOpen = false
+                        onToggleUnread()
+                    },
+                )
+            }
             DropdownMenuItem(
                 text = {
                     Text(
@@ -801,7 +875,48 @@ private fun SidebarThreadRow(
                     onToggleArchive()
                 },
             )
+            if (!thread.live && thread.resumable && !thread.archived) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            if (attaching) s.threadResumingSession else s.threadResumeSession,
+                            style = VerreType.sm,
+                            color = if (attaching) c.mutedForeground else c.foreground,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(Icons.Outlined.PlayArrow, null, tint = c.mutedForeground, modifier = Modifier.size(15.dp))
+                    },
+                    enabled = !attaching,
+                    onClick = {
+                        menuOpen = false
+                        onAttach()
+                    },
+                )
+            }
+            HorizontalDivider(color = c.border)
+            DropdownMenuItem(
+                text = { Text(s.threadCopyMarkdown, style = VerreType.sm, color = c.foreground) },
+                leadingIcon = {
+                    Icon(Icons.Outlined.ContentCopy, null, tint = c.mutedForeground, modifier = Modifier.size(15.dp))
+                },
+                onClick = {
+                    menuOpen = false
+                    onCopyMarkdown()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(s.threadCopyId, style = VerreType.sm, color = c.foreground) },
+                leadingIcon = {
+                    Icon(Icons.Outlined.ContentCopy, null, tint = c.mutedForeground, modifier = Modifier.size(15.dp))
+                },
+                onClick = {
+                    menuOpen = false
+                    onCopySessionId()
+                },
+            )
             if (canManageHost && agentCanDelete) {
+                HorizontalDivider(color = c.border)
                 DropdownMenuItem(
                     text = { Text(s.threadDelete, style = VerreType.sm, color = c.danger) },
                     leadingIcon = {

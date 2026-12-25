@@ -61,6 +61,7 @@ import dev.verre.mobile.ffi.FfiImageAttachment
 import dev.verre.mobile.ffi.FfiMentionTarget
 import dev.verre.mobile.ffi.FfiMessageEditAction
 import dev.verre.mobile.ffi.FfiRawEntry
+import dev.verre.mobile.ffi.FfiRestoredDraft
 import dev.verre.mobile.ffi.FfiSearchHit
 import dev.verre.mobile.ffi.FfiSlashCommand
 import dev.verre.mobile.ffi.FfiThreadFindMatch
@@ -188,7 +189,9 @@ fun VerreWorkspaceApp(
     // Inspector drawer state
     var drawerOpen by remember { mutableStateOf(false) }
     var drawerTab by remember { mutableStateOf(InspectorTab.Git) }
+    var gitCwd by remember { mutableStateOf<String?>(null) }
     var gitStatus by remember { mutableStateOf<Result<FfiGitStatus>?>(null) }
+    var gitStatusError by remember { mutableStateOf<String?>(null) }
     var selectedDiffPath by remember { mutableStateOf<String?>(null) }
     var gitDiff by remember { mutableStateOf<Result<FfiGitDiff>?>(null) }
     var fileQuery by remember { mutableStateOf("") }
@@ -274,12 +277,58 @@ fun VerreWorkspaceApp(
         loadNewThreadOptions(chosenAgent, newCwd, newSelectedOptions, prepare = false)
     }
 
+    fun applyGitStatus(cwd: String, result: Result<FfiGitStatus>) {
+        val sameCwd = gitCwd == cwd
+        gitCwd = cwd
+        result.fold(
+            onSuccess = {
+                gitStatusError = null
+                gitStatus = result
+            },
+            onFailure = { err ->
+                gitStatusError = err.message ?: "Git error"
+                if (!sameCwd || gitStatus == null || gitStatus?.isFailure == true) {
+                    gitStatus = result
+                }
+            },
+        )
+    }
+
+    fun refreshGitFor(cwd: String) {
+        if (gitCwd != cwd) {
+            gitStatus = null
+            gitStatusError = null
+        }
+        scope.launch { applyGitStatus(cwd, sessionManager.gitStatus(cwd)) }
+    }
+
+    fun restoreQueuedDraft(restored: FfiRestoredDraft) {
+        if (restored.text.isEmpty() && restored.files.isEmpty()) return
+        if (draft.isBlank() && fileMentions.isEmpty() && images.isEmpty()) {
+            draft = restored.text
+            fileMentions = restored.files
+        } else {
+            if (restored.text.isNotEmpty()) {
+                draft = if (draft.isEmpty()) restored.text else "$draft\n${restored.text}"
+            }
+            if (restored.files.isNotEmpty()) {
+                val merged = fileMentions.toMutableList()
+                for (f in restored.files) {
+                    if (f !in merged) merged.add(f)
+                }
+                fileMentions = merged
+            }
+        }
+        activeThreadId?.let { tid -> sessionManager.saveDraft(tid, draft, fileMentions) }
+    }
+
     fun selectThread(tid: String) {
         if (activeThreadId == tid && !creatingNewThread) return
         // Save outgoing draft
         activeThreadId?.let { prevId ->
             sessionManager.saveDraft(prevId, draft, fileMentions)
         }
+        sessionManager.markThreadRead(tid)
         creatingNewThread = false
         activeThreadId = tid
         renamingThreadId = null
@@ -290,7 +339,9 @@ fun VerreWorkspaceApp(
         loadOlderError = null
         selectedDiffPath = null
         gitDiff = null
+        gitCwd = null
         gitStatus = null
+        gitStatusError = null
         rawEntries = null
 
         val saved = sessionManager.getDraft(tid)
@@ -322,10 +373,7 @@ fun VerreWorkspaceApp(
         drawerOpen = true
         drawerTab = tab
         when (tab) {
-            InspectorTab.Git -> currentCwd?.let { cwd ->
-                gitStatus = null
-                scope.launch { gitStatus = sessionManager.gitStatus(cwd) }
-            }
+            InspectorTab.Git -> currentCwd?.let { cwd -> refreshGitFor(cwd) }
             InspectorTab.Raw -> activeThreadId?.let { tid ->
                 rawEntries = null
                 scope.launch { rawEntries = sessionManager.rawLog(tid) }
@@ -359,6 +407,9 @@ fun VerreWorkspaceApp(
         searchHits = null
         findOpen = false
         renamingThreadId = null
+        gitCwd = null
+        gitStatus = null
+        gitStatusError = null
     }
 
     // Image picker launcher
@@ -499,6 +550,8 @@ fun VerreWorkspaceApp(
                 quickChatDirs = quickChatDirs,
                 collapsedProjects = collapsedProjects,
                 threads = uiState.threads,
+                unreadThreads = uiState.unreadThreads,
+                attachingThreads = uiState.attachingThreads,
                 activeThreadId = activeThreadId,
                 searchOpen = searchOpen,
                 searchQuery = searchQuery,
@@ -535,6 +588,30 @@ fun VerreWorkspaceApp(
                 onToggleArchiveThread = { tid, archived ->
                     scope.launch { sessionManager.updateThread(tid, archived = archived) }
                 },
+                onToggleUnreadThread = { tid, unread ->
+                    sessionManager.setThreadUnread(tid, unread)
+                },
+                onAttachThread = { tid ->
+                    scope.launch {
+                        sessionManager.attachThread(tid)
+                            .onSuccess { showToast(s.threadSessionResumed) }
+                            .onFailure { err -> showToast("Could not resume session: ${err.message}") }
+                    }
+                },
+                onCopyThreadMarkdown = { th ->
+                    val agentName = uiState.agents.firstOrNull { it.id == th.agentId }?.name ?: th.agentId
+                    scope.launch {
+                        sessionManager.exportThreadMarkdownFull(th.id, agentName)
+                            .onSuccess { md ->
+                                clipboard.setText(AnnotatedString(md))
+                                showToast(s.threadCopiedMarkdown)
+                            }
+                    }
+                },
+                onCopySessionId = { nativeId ->
+                    clipboard.setText(AnnotatedString(nativeId))
+                    showToast(s.threadCopiedId)
+                },
                 onDeleteThread = { th -> pendingDelete = th },
                 onTogglePinProject = { path, pinned ->
                     scope.launch { sessionManager.updateProject(path, pinned = pinned) }
@@ -565,25 +642,26 @@ fun VerreWorkspaceApp(
 
         val inspectorContent: @Composable () -> Unit = {
             val canSide = activeSummary?.resumable == true && activeAgent?.sideQuestion == true
+            val sideHistory = activeAgent?.sideQuestionHistory == true
             VerreInspectorDrawer(
                 activeTab = drawerTab,
                 cwd = currentCwd,
                 threadId = activeThreadId,
                 canSideQuestion = canSide,
+                sideQuestionHistory = sideHistory,
                 gitStatus = gitStatus,
+                gitStatusError = gitStatusError,
                 selectedDiffPath = selectedDiffPath,
                 gitDiff = gitDiff,
                 fileQuery = fileQuery,
                 filePreview = filePreview,
                 rawEntries = rawEntries,
+                persistedSideAnswers = activeTimeline?.sideAnswers.orEmpty(),
                 sideQuestions = sideQuestions,
                 onSwitchTab = { tab -> openInspectorTab(tab, toggleIfSame = false) },
                 onClose = { drawerOpen = false },
                 onRefreshGit = {
-                    currentCwd?.let { cwd ->
-                        gitStatus = null
-                        scope.launch { gitStatus = sessionManager.gitStatus(cwd) }
-                    }
+                    currentCwd?.let { cwd -> refreshGitFor(cwd) }
                 },
                 onSelectDiffFile = { path ->
                     selectedDiffPath = path
@@ -656,6 +734,8 @@ fun VerreWorkspaceApp(
                     creatingNewThread = creatingNewThread,
                     activeThread = activeSummary,
                     threadAgent = activeAgent,
+                    isUnread = activeSummary?.id?.let { it in uiState.unreadThreads } == true,
+                    isAttaching = activeSummary?.id?.let { it in uiState.attachingThreads } == true,
                     hasTimelineItems = activeTimeline?.items?.isNotEmpty() == true,
                     quickChatDirs = quickChatDirs,
                     canManageHost = canManageHost,
@@ -684,6 +764,11 @@ fun VerreWorkspaceApp(
                         activeSummary?.let {
                             renamingThreadId = it.id
                             renameDraft = it.title
+                        }
+                    },
+                    onToggleUnread = {
+                        activeSummary?.let { th ->
+                            sessionManager.setThreadUnread(th.id, th.id !in uiState.unreadThreads)
                         }
                     },
                     onTogglePin = {
@@ -737,6 +822,15 @@ fun VerreWorkspaceApp(
                     onReleaseSession = {
                         activeSummary?.let { th ->
                             scope.launch { sessionManager.detachThread(th.id, force = false) }
+                        }
+                    },
+                    onAttachSession = {
+                        activeSummary?.let { th ->
+                            scope.launch {
+                                sessionManager.attachThread(th.id)
+                                    .onSuccess { showToast(s.threadSessionResumed) }
+                                    .onFailure { err -> showToast("Could not resume session: ${err.message}") }
+                            }
                         }
                     },
                     onClearError = { failId ->
@@ -842,6 +936,7 @@ fun VerreWorkspaceApp(
                             fileSuggestions = fileSuggestions,
                             agentMentions = agentMentions,
                             sending = sending,
+                            inFlightMessageId = uiState.inFlightMessageId,
                             pendingRecovery = uiState.pendingSend,
                             voiceReady = uiState.voiceStatus?.ready == true,
                             voiceRecording = voiceRecording,
@@ -910,6 +1005,11 @@ fun VerreWorkspaceApp(
                                     }
                                 }
                             },
+                            onCancelSend = {
+                                uiState.inFlightMessageId?.let { msgId ->
+                                    scope.launch { sessionManager.cancelSend(msgId) }
+                                }
+                            },
                             onDismissRecovery = { sessionManager.dismissPendingSend() },
                             onToggleVoice = ::toggleVoiceInput,
                         )
@@ -950,6 +1050,7 @@ fun VerreWorkspaceApp(
                                             description = s.sideCommand,
                                             inputHint = null,
                                             native = false,
+                                            leavesThread = false,
                                         )
                                     } else {
                                         tl.commands
@@ -1006,13 +1107,18 @@ fun VerreWorkspaceApp(
                                         },
                                         onFindClose = { findOpen = false },
                                         onLoadOlder = {
-                                            loadingOlder = true
-                                            loadOlderError = null
-                                            scope.launch {
-                                                val res = sessionManager.loadOlderItems(tid)
-                                                loadingOlder = false
-                                                res.onFailure { loadOlderError = it.message ?: "Load failed" }
+                                            if (!loadingOlder) {
+                                                loadingOlder = true
+                                                loadOlderError = null
+                                                scope.launch {
+                                                    val res = sessionManager.loadOlderItems(tid)
+                                                    loadingOlder = false
+                                                    res.onFailure { loadOlderError = it.message ?: "Load failed" }
+                                                }
                                             }
+                                        },
+                                        onLoadToolItem = { itemId ->
+                                            sessionManager.fetchThreadItem(tid, itemId).map { }
                                         },
                                         onRespondPermission = { reqId, optId ->
                                             scope.launch { sessionManager.respondPermission(tid, reqId, optId) }
@@ -1066,6 +1172,7 @@ fun VerreWorkspaceApp(
                                         fileSuggestions = fileSuggestions,
                                         agentMentions = agentMentions,
                                         sending = sending,
+                                        inFlightMessageId = uiState.inFlightMessageId,
                                         pendingRecovery = uiState.pendingSend,
                                         agent = activeAgent,
                                         status = activeSummary?.status ?: tl.thread.status,
@@ -1140,8 +1247,24 @@ fun VerreWorkspaceApp(
                                                 }
                                             }
                                         },
-                                        onInterrupt = { scope.launch { sessionManager.interruptThread(tid) } },
-                                        onCancelQueued = { qid -> scope.launch { sessionManager.cancelQueued(tid, qid) } },
+                                        onCancelSend = {
+                                            uiState.inFlightMessageId?.let { msgId ->
+                                                scope.launch { sessionManager.cancelSend(msgId) }
+                                            }
+                                        },
+                                        onInterrupt = {
+                                            val queuedIds = tl.queue.map { it.id }
+                                            scope.launch {
+                                                sessionManager.interruptThread(tid, queuedIds)
+                                                    .onSuccess { restored -> restoreQueuedDraft(restored) }
+                                            }
+                                        },
+                                        onCancelQueued = { qid ->
+                                            scope.launch {
+                                                sessionManager.cancelQueued(tid, qid)
+                                                    .onSuccess { restored -> restoreQueuedDraft(restored) }
+                                            }
+                                        },
                                         onDismissRecovery = { sessionManager.dismissPendingSend() },
                                         onToggleVoice = ::toggleVoiceInput,
                                     )
@@ -1300,7 +1423,7 @@ fun VerreWorkspaceApp(
                 images = emptyList()
                 if (imgCount > 0) showToast(s.historyImagesNotRestored)
                 if (drawerOpen && drawerTab == InspectorTab.Git) {
-                    currentCwd?.let { cwd -> scope.launch { gitStatus = sessionManager.gitStatus(cwd) } }
+                    currentCwd?.let { cwd -> refreshGitFor(cwd) }
                 }
             },
             onForked = { forkedId, text, files, imgCount ->
@@ -1333,7 +1456,7 @@ fun VerreWorkspaceApp(
             onRewound = {
                 showToast(s.historyRewound)
                 if (drawerOpen && drawerTab == InspectorTab.Git) {
-                    currentCwd?.let { cwd -> scope.launch { gitStatus = sessionManager.gitStatus(cwd) } }
+                    currentCwd?.let { cwd -> refreshGitFor(cwd) }
                 }
             },
             onDismiss = { pendingRewind = null },

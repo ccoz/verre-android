@@ -348,6 +348,38 @@ impl VerreMobileClient {
         Ok(())
     }
 
+    pub async fn fetch_thread_item(
+        &self,
+        thread_id: String,
+        item_id: String,
+    ) -> Result<FfiTimelineItem, FfiError> {
+        let inner = self.inner.clone();
+        let item = self
+            .runtime
+            .spawn(async move { inner.threads_item(thread_id, item_id).await })
+            .await
+            .map_err(join_err)??;
+        Ok(item.into())
+    }
+
+    pub async fn attach_thread(&self, thread_id: String) -> Result<(), FfiError> {
+        let inner = self.inner.clone();
+        self.runtime
+            .spawn(async move { inner.threads_attach(thread_id).await })
+            .await
+            .map_err(join_err)??;
+        Ok(())
+    }
+
+    pub async fn clear_side_answers(&self, thread_id: String) -> Result<(), FfiError> {
+        let inner = self.inner.clone();
+        self.runtime
+            .spawn(async move { inner.threads_clear_side_answers(thread_id).await })
+            .await
+            .map_err(join_err)??;
+        Ok(())
+    }
+
     pub async fn load_older_items(
         &self,
         thread_id: String,
@@ -420,22 +452,54 @@ impl VerreMobileClient {
         Ok(())
     }
 
-    pub async fn cancel_queued(&self, thread_id: String, queue_id: String) -> Result<(), FfiError> {
+    pub async fn cancel_send(&self, client_message_id: String) -> Result<bool, FfiError> {
         let inner = self.inner.clone();
-        self.runtime
+        let cancelled = self
+            .runtime
+            .spawn(async move { inner.threads_cancel_send(client_message_id).await })
+            .await
+            .map_err(join_err)??;
+        Ok(cancelled)
+    }
+
+    pub async fn cancel_queued(
+        &self,
+        thread_id: String,
+        queue_id: String,
+    ) -> Result<FfiRestoredDraft, FfiError> {
+        let inner = self.inner.clone();
+        let res = self
+            .runtime
             .spawn(async move { inner.threads_cancel_queued(thread_id, queue_id).await })
             .await
             .map_err(join_err)??;
-        Ok(())
+        let blocks = res.cancelled.map(|c| c.content).unwrap_or_default();
+        Ok(content_blocks_to_restored_draft(blocks))
     }
 
-    pub async fn interrupt_thread(&self, thread_id: String) -> Result<(), FfiError> {
+    pub async fn interrupt_thread(
+        &self,
+        thread_id: String,
+        queued_ids: Vec<String>,
+    ) -> Result<FfiRestoredDraft, FfiError> {
         let inner = self.inner.clone();
-        self.runtime
-            .spawn(async move { inner.threads_interrupt(thread_id).await })
+        let restored = self
+            .runtime
+            .spawn(async move {
+                let mut blocks = Vec::new();
+                for qid in queued_ids {
+                    if let Ok(res) = inner.threads_cancel_queued(thread_id.clone(), qid).await {
+                        if let Some(cancelled) = res.cancelled {
+                            blocks.extend(cancelled.content);
+                        }
+                    }
+                }
+                inner.threads_interrupt(thread_id).await?;
+                Ok::<_, verre_client::ClientError>(blocks)
+            })
             .await
             .map_err(join_err)??;
-        Ok(())
+        Ok(content_blocks_to_restored_draft(restored))
     }
 
     pub async fn set_thread_option(
@@ -714,6 +778,28 @@ impl VerreMobileClient {
     pub fn export_thread_markdown(&self, thread_id: String, agent_name: String) -> Option<String> {
         let tl = self.inner.timeline_snapshot(&thread_id)?;
         Some(helpers::format_thread_as_markdown(&tl, &agent_name))
+    }
+
+    pub async fn export_thread_markdown_full(
+        &self,
+        thread_id: String,
+        agent_name: String,
+    ) -> Result<String, FfiError> {
+        if let Some(tl) = self.inner.timeline_snapshot(&thread_id) {
+            return Ok(helpers::format_thread_as_markdown(&tl, &agent_name));
+        }
+        let inner = self.inner.clone();
+        let open = self
+            .runtime
+            .spawn(async move {
+                inner
+                    .threads_open_with_options(thread_id, Some(500), Some(false))
+                    .await
+            })
+            .await
+            .map_err(join_err)??;
+        let tl = verre_client::ThreadTimeline::from_open(open);
+        Ok(helpers::format_thread_as_markdown(&tl, &agent_name))
     }
 
     pub async fn delete_thread_preview(&self, thread_id: String) -> Result<Vec<String>, FfiError> {

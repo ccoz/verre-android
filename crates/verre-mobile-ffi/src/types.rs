@@ -13,9 +13,9 @@ use verre_proto::{
     AgentInfo, AgentKind, AuthState, ConfigCategory, ConfigChoice, ConfigOption, ContentBlock,
     InteractionRequest, Item, ItemKind, MentionKind, MentionTarget, NoticeLevel, PermissionOption,
     PermissionOptionKind, PlanEntry, PlanStatus, Project, Question, QuestionChoice, RateLimit,
-    RawDirection, RawEntry, RequestBody, RequestResolution, SlashCommand, StopReason, ThreadSource,
-    ThreadStatus, ThreadSummary, ThreadUsage, TokenUsage, ToolCall, ToolContent, ToolKind,
-    ToolLocation, ToolStatus,
+    RawDirection, RawEntry, RequestBody, RequestResolution, SideAnswer, SlashCommand, StopReason,
+    ThreadSource, ThreadStatus, ThreadSummary, ThreadUsage, TokenUsage, ToolCall, ToolContent,
+    ToolFileStats, ToolKind, ToolLocation, ToolStatus, TurnRun,
 };
 
 use crate::helpers::extract_subagent_steps;
@@ -40,6 +40,8 @@ pub enum FfiError {
     DeliveryUnknown { detail: String },
     #[error("Background work is still running: {detail}")]
     BackgroundWork { detail: String },
+    #[error("Request cancelled: {detail}")]
+    Cancelled { detail: String },
     #[error("{detail}")]
     Other { detail: String },
 }
@@ -59,6 +61,7 @@ impl From<ClientError> for FfiError {
             ClientError::Disconnected => Self::Disconnected,
             ClientError::DeliveryUnknown(detail) => Self::DeliveryUnknown { detail },
             ClientError::BackgroundWork(detail) => Self::BackgroundWork { detail },
+            ClientError::Cancelled(detail) => Self::Cancelled { detail },
             ClientError::Protocol(detail) => Self::Other { detail },
             ClientError::Rpc { message, .. } => Self::Other { detail: message },
         }
@@ -145,6 +148,7 @@ pub struct FfiAppInfo {
     pub manage_host: bool,
     pub remote_client: bool,
     pub index_error: Option<String>,
+    pub self_update: bool,
 }
 
 impl From<AppInfo> for FfiAppInfo {
@@ -158,6 +162,7 @@ impl From<AppInfo> for FfiAppInfo {
             manage_host: v.manage_host,
             remote_client: v.remote_client,
             index_error: v.index_error,
+            self_update: v.self_update,
         }
     }
 }
@@ -198,6 +203,7 @@ pub struct FfiAgentInfo {
     pub fork_whole: bool,
     pub fork_at_turn: bool,
     pub side_question: bool,
+    pub side_question_history: bool,
     pub history_rollback: bool,
     pub history_rewind_files: bool,
     pub history_preview_rewind_files: bool,
@@ -242,6 +248,7 @@ impl From<AgentInfo> for FfiAgentInfo {
             fork_whole: v.capabilities.fork.whole,
             fork_at_turn: v.capabilities.fork.at_turn,
             side_question: v.capabilities.side_question,
+            side_question_history: v.capabilities.side_question_history,
             history_rollback: v.capabilities.history_edit.rollback_conversation,
             history_rewind_files: v.capabilities.history_edit.rewind_files,
             history_preview_rewind_files: v.capabilities.history_edit.preview_rewind_files,
@@ -316,6 +323,7 @@ pub struct FfiThreadSummary {
     pub updated_at: i64,
     pub source: String,
     pub status: FfiThreadStatus,
+    pub open_question: bool,
     pub live: bool,
     pub resumable: bool,
     pub parent_thread_id: Option<String>,
@@ -350,6 +358,7 @@ impl From<ThreadSummary> for FfiThreadSummary {
             updated_at: v.updated_at,
             source,
             status: v.status.into(),
+            open_question: v.open_question,
             live: v.live,
             resumable: v.resumable,
             parent_thread_id: v.parent.map(|p| p.thread_id),
@@ -438,6 +447,7 @@ pub struct FfiSlashCommand {
     pub description: Option<String>,
     pub input_hint: Option<String>,
     pub native: bool,
+    pub leaves_thread: bool,
 }
 
 impl From<SlashCommand> for FfiSlashCommand {
@@ -447,6 +457,7 @@ impl From<SlashCommand> for FfiSlashCommand {
             description: v.description,
             input_hint: v.input_hint,
             native: v.native.unwrap_or(false),
+            leaves_thread: v.leaves_thread.unwrap_or(false),
         }
     }
 }
@@ -490,6 +501,23 @@ pub struct FfiImageAttachment {
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiToolFileStats {
+    pub path: String,
+    pub additions: u32,
+    pub deletions: u32,
+}
+
+impl From<ToolFileStats> for FfiToolFileStats {
+    fn from(v: ToolFileStats) -> Self {
+        Self {
+            path: v.path,
+            additions: v.additions,
+            deletions: v.deletions,
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiToolContent {
     pub kind: String,
     pub text: Option<String>,
@@ -501,6 +529,8 @@ pub struct FfiToolContent {
     pub exit_code: Option<i32>,
     pub mime_type: Option<String>,
     pub image_base64: Option<String>,
+    pub omitted_files: Vec<FfiToolFileStats>,
+    pub omitted_subagent: bool,
 }
 
 impl From<ToolContent> for FfiToolContent {
@@ -517,6 +547,8 @@ impl From<ToolContent> for FfiToolContent {
                 exit_code: None,
                 mime_type: None,
                 image_base64: None,
+                omitted_files: Vec::new(),
+                omitted_subagent: false,
             },
             ToolContent::Diff {
                 path,
@@ -534,6 +566,8 @@ impl From<ToolContent> for FfiToolContent {
                 exit_code: None,
                 mime_type: None,
                 image_base64: None,
+                omitted_files: Vec::new(),
+                omitted_subagent: false,
             },
             ToolContent::Terminal {
                 command,
@@ -551,6 +585,8 @@ impl From<ToolContent> for FfiToolContent {
                 exit_code,
                 mime_type: None,
                 image_base64: None,
+                omitted_files: Vec::new(),
+                omitted_subagent: false,
             },
             ToolContent::Image { mime_type, data } => Self {
                 kind: "image".into(),
@@ -563,6 +599,26 @@ impl From<ToolContent> for FfiToolContent {
                 exit_code: None,
                 mime_type: Some(mime_type),
                 image_base64: Some(data),
+                omitted_files: Vec::new(),
+                omitted_subagent: false,
+            },
+            ToolContent::Omitted {
+                files,
+                exit_code,
+                subagent,
+            } => Self {
+                kind: "omitted".into(),
+                text: None,
+                path: None,
+                unified_diff: None,
+                old_text: None,
+                new_text: None,
+                command: None,
+                exit_code,
+                mime_type: None,
+                image_base64: None,
+                omitted_files: files.into_iter().map(Into::into).collect(),
+                omitted_subagent: subagent,
             },
         }
     }
@@ -606,11 +662,17 @@ pub struct FfiToolCall {
     pub locations: Vec<FfiToolLocation>,
     pub child_thread_ids: Vec<String>,
     pub subagent_steps: Vec<FfiSubagentStep>,
+    pub omitted: bool,
+    pub omitted_subagent: bool,
 }
 
 impl From<ToolCall> for FfiToolCall {
     fn from(v: ToolCall) -> Self {
         let subagent_steps = extract_subagent_steps(&v);
+        let (omitted, omitted_subagent) = match v.content.first() {
+            Some(ToolContent::Omitted { subagent, .. }) => (true, *subagent),
+            _ => (false, false),
+        };
         let kind = match v.kind {
             ToolKind::Read => "read",
             ToolKind::Edit => "edit",
@@ -649,6 +711,8 @@ impl From<ToolCall> for FfiToolCall {
             locations: v.locations.into_iter().map(Into::into).collect(),
             child_thread_ids: v.child_thread_ids,
             subagent_steps,
+            omitted,
+            omitted_subagent,
         }
     }
 }
@@ -747,13 +811,22 @@ pub struct FfiInteractionRequest {
     pub is_permission: bool,
     pub permission_options: Vec<FfiPermissionOption>,
     pub questions: Vec<FfiQuestion>,
+    pub blocking: bool,
+    pub expires_at: Option<i64>,
     pub resolved: bool,
+    pub rejected: bool,
+    pub cancelled: bool,
+    pub timed_out: bool,
     pub resolution_summary: Option<String>,
 }
 
 impl From<InteractionRequest> for FfiInteractionRequest {
     fn from(v: InteractionRequest) -> Self {
-        let (is_permission, permission_options, questions) = match v.body {
+        let (is_permission, permission_options, questions): (
+            bool,
+            Vec<FfiPermissionOption>,
+            Vec<FfiQuestion>,
+        ) = match v.body {
             RequestBody::Permission { options } => (
                 true,
                 options.into_iter().map(Into::into).collect(),
@@ -765,18 +838,25 @@ impl From<InteractionRequest> for FfiInteractionRequest {
                 questions.into_iter().map(Into::into).collect(),
             ),
         };
-        let (resolved, resolution_summary) = match v.resolution {
-            None => (false, None),
-            Some(RequestResolution::Selected { option_id }) => (true, Some(option_id)),
+        let (resolved, rejected, cancelled, timed_out, resolution_summary) = match v.resolution {
+            None => (false, false, false, false, None),
+            Some(RequestResolution::Selected { option_id }) => {
+                let matched = permission_options.iter().find(|o| o.id == option_id);
+                let is_rejected =
+                    matched.is_some_and(|o| o.kind == "reject_once" || o.kind == "reject_always");
+                let label = matched.map(|o| o.label.clone()).unwrap_or(option_id);
+                (true, is_rejected, false, false, Some(label))
+            }
             Some(RequestResolution::Answered { answers }) => {
                 let joined = answers
                     .into_values()
                     .flatten()
                     .collect::<Vec<_>>()
                     .join(", ");
-                (true, Some(joined))
+                (true, false, false, false, Some(joined))
             }
-            Some(RequestResolution::Cancelled) => (true, Some("Cancelled".into())),
+            Some(RequestResolution::Cancelled) => (true, true, true, false, None),
+            Some(RequestResolution::TimedOut) => (true, true, false, true, None),
         };
         Self {
             request_id: v.request_id,
@@ -786,7 +866,12 @@ impl From<InteractionRequest> for FfiInteractionRequest {
             is_permission,
             permission_options,
             questions,
+            blocking: v.blocking,
+            expires_at: v.expires_at,
             resolved,
+            rejected,
+            cancelled,
+            timed_out,
             resolution_summary,
         }
     }
@@ -800,6 +885,7 @@ pub struct FfiTokenUsage {
     pub reasoning: Option<u64>,
     pub context_used: Option<u64>,
     pub context_window: Option<u64>,
+    pub context_percent: Option<u8>,
 }
 
 impl From<TokenUsage> for FfiTokenUsage {
@@ -811,6 +897,24 @@ impl From<TokenUsage> for FfiTokenUsage {
             reasoning: v.reasoning,
             context_used: v.context_used,
             context_window: v.context_window,
+            context_percent: v.context_percent,
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiTurnRun {
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub thinking_ms: Option<u64>,
+}
+
+impl From<TurnRun> for FfiTurnRun {
+    fn from(v: TurnRun) -> Self {
+        Self {
+            model: v.model,
+            effort: v.effort,
+            thinking_ms: v.thinking_ms,
         }
     }
 }
@@ -847,6 +951,7 @@ pub enum FfiItemKind {
         stop_reason: String,
         duration_ms: Option<u64>,
         usage: Option<FfiTokenUsage>,
+        run: FfiTurnRun,
     },
 }
 
@@ -903,6 +1008,7 @@ impl From<Item> for FfiTimelineItem {
                 stop_reason,
                 usage,
                 duration_ms,
+                run,
             } => {
                 let stop_reason = match stop_reason {
                     StopReason::EndTurn => "end_turn",
@@ -916,6 +1022,7 @@ impl From<Item> for FfiTimelineItem {
                     stop_reason,
                     duration_ms,
                     usage: usage.map(Into::into),
+                    run: run.into(),
                 }
             }
         };
@@ -953,6 +1060,47 @@ impl From<ThreadUsage> for FfiThreadUsage {
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiSideAnswer {
+    pub id: String,
+    pub ts: i64,
+    pub question: String,
+    pub answer: String,
+}
+
+impl From<SideAnswer> for FfiSideAnswer {
+    fn from(v: SideAnswer) -> Self {
+        Self {
+            id: v.id,
+            ts: v.ts,
+            question: v.question,
+            answer: v.answer,
+        }
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiRestoredDraft {
+    pub text: String,
+    pub files: Vec<String>,
+}
+
+pub fn content_blocks_to_restored_draft(blocks: Vec<ContentBlock>) -> FfiRestoredDraft {
+    let mut texts = Vec::new();
+    let mut files = Vec::new();
+    for block in blocks {
+        match block {
+            ContentBlock::Text { text } if !text.is_empty() => texts.push(text),
+            ContentBlock::File { path, .. } if !path.is_empty() => files.push(path),
+            _ => {}
+        }
+    }
+    FfiRestoredDraft {
+        text: texts.join("\n"),
+        files,
+    }
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiThreadTimeline {
     pub thread: FfiThreadSummary,
     pub items: Vec<FfiTimelineItem>,
@@ -962,6 +1110,7 @@ pub struct FfiThreadTimeline {
     pub commands: Vec<FfiSlashCommand>,
     pub usage: FfiThreadUsage,
     pub queue: Vec<FfiQueuedMessage>,
+    pub side_answers: Vec<FfiSideAnswer>,
 }
 
 impl From<ThreadTimeline> for FfiThreadTimeline {
@@ -991,6 +1140,7 @@ impl From<ThreadTimeline> for FfiThreadTimeline {
             commands: v.commands.into_iter().map(Into::into).collect(),
             usage: v.usage.into(),
             queue,
+            side_answers: v.side_answers.into_iter().map(Into::into).collect(),
         }
     }
 }

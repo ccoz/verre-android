@@ -24,8 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -53,6 +52,7 @@ import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -66,6 +66,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,6 +85,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.verre.mobile.ffi.FfiAgentInfo
+import dev.verre.mobile.ffi.FfiConfigCategory
+import dev.verre.mobile.ffi.FfiConfigOption
 import dev.verre.mobile.ffi.FfiInteractionRequest
 import dev.verre.mobile.ffi.FfiItemKind
 import dev.verre.mobile.ffi.FfiMessageEditAction
@@ -95,12 +98,14 @@ import dev.verre.mobile.ffi.FfiTimelineItem
 import dev.verre.mobile.ffi.FfiTokenUsage
 import dev.verre.mobile.ffi.FfiToolCall
 import dev.verre.mobile.ffi.FfiToolContent
+import dev.verre.mobile.ffi.FfiTurnRun
 import dev.verre.mobile.ffi.isNativeForkTurn
 import dev.verre.mobile.ui.theme.VerreL10n
 import dev.verre.mobile.ui.theme.VerrePalette
 import dev.verre.mobile.ui.theme.VerreRadius
 import dev.verre.mobile.ui.theme.VerreType
 import dev.verre.mobile.ui.theme.tabular
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private sealed interface TimelineBlock {
@@ -120,6 +125,59 @@ private data class TurnAnswers(
     val ends: Map<String, String>,
     val fallbacks: Map<String, String>,
 )
+
+private data class TurnMeta(
+    val startedAt: Long?,
+    val changed: Boolean,
+)
+
+private fun computeTurnMeta(items: List<FfiTimelineItem>): Map<String, TurnMeta> {
+    val meta = HashMap<String, TurnMeta>()
+    var startedAt: Long? = null
+    var prevModel: String? = null
+    var prevEffort: String? = null
+    fun differs(now: String?, before: String?): Boolean =
+        !now.isNullOrEmpty() && !before.isNullOrEmpty() && now != before
+
+    for (item in items) {
+        if (item.kind is FfiItemKind.UserMessage) {
+            startedAt = startedAt ?: item.ts
+        }
+        val k = item.kind as? FfiItemKind.TurnEnd ?: continue
+        val itemTs = item.ts
+        val durMs = k.durationMs
+        val fallbackStart = if (itemTs != null && durMs != null) {
+            (itemTs - durMs.toLong()).coerceAtLeast(0L)
+        } else null
+        meta[item.id] = TurnMeta(
+            startedAt = startedAt ?: fallbackStart,
+            changed = differs(k.run.model, prevModel) || differs(k.run.effort, prevEffort),
+        )
+        k.run.model?.takeIf { it.isNotEmpty() }?.let { prevModel = it }
+        k.run.effort?.takeIf { it.isNotEmpty() }?.let { prevEffort = it }
+        startedAt = null
+    }
+    return meta
+}
+
+private fun choiceLabelFor(options: List<FfiConfigOption>, category: FfiConfigCategory, value: String): String =
+    options
+        .firstOrNull { it.category == category }
+        ?.choices
+        ?.firstOrNull { it.value == value }
+        ?.name
+        ?: value
+
+private fun formatTurnRunSummary(run: FfiTurnRun, options: List<FfiConfigOption>): String? {
+    val parts = mutableListOf<String>()
+    run.model?.takeIf { it.isNotEmpty() }?.let {
+        parts.add(choiceLabelFor(options, FfiConfigCategory.MODEL, it))
+    }
+    run.effort?.takeIf { it.isNotEmpty() }?.let {
+        parts.add(choiceLabelFor(options, FfiConfigCategory.THOUGHT_LEVEL, it))
+    }
+    return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+}
 
 private fun isStartupConfigNotice(text: String): Boolean =
     text.contains("unrecognized configuration setting") ||
@@ -251,7 +309,7 @@ private fun answersByTurn(
 
 private fun isFoldable(item: FfiTimelineItem, preambles: Set<String>): Boolean = when (val k = item.kind) {
     is FfiItemKind.Reasoning -> true
-    is FfiItemKind.ToolCall -> k.tool.childThreadIds.isEmpty() && k.tool.subagentSteps.isEmpty()
+    is FfiItemKind.ToolCall -> k.tool.childThreadIds.isEmpty() && k.tool.subagentSteps.isEmpty() && !k.tool.omittedSubagent
     is FfiItemKind.Notice -> k.level == "info" || (k.level == "warning" && isStartupConfigNotice(k.text))
     is FfiItemKind.Request -> k.request.resolved
     is FfiItemKind.AgentMessage -> item.id in preambles
@@ -279,7 +337,7 @@ private fun buildTimelineRows(
         } else {
             val item = visible[i]
             val k = item.kind
-            if (k is FfiItemKind.ToolCall && (k.tool.childThreadIds.isNotEmpty() || k.tool.subagentSteps.isNotEmpty())) {
+            if (k is FfiItemKind.ToolCall && (k.tool.childThreadIds.isNotEmpty() || k.tool.subagentSteps.isNotEmpty() || k.tool.omittedSubagent)) {
                 blocks.add(TimelineBlock.DelegatedCall(item))
             } else {
                 blocks.add(TimelineBlock.Single(item))
@@ -319,20 +377,55 @@ private fun toolDiffCounts(content: List<FfiToolContent>): Pair<Int, Int> {
     var add = 0
     var del = 0
     for (block in content) {
-        if (block.kind == "diff") {
-            val unified = block.unifiedDiff
-            if (unified != null) {
-                for (line in unified.lines()) {
-                    if (line.startsWith("+") && !line.startsWith("+++")) add++
-                    else if (line.startsWith("-") && !line.startsWith("---")) del++
+        when (block.kind) {
+            "diff" -> {
+                val unified = block.unifiedDiff
+                if (unified != null) {
+                    for ((kind, _) in classifyUnifiedDiffLines(unified)) {
+                        when (kind) {
+                            DiffLineKind.Add -> add++
+                            DiffLineKind.Del -> del++
+                            else -> Unit
+                        }
+                    }
+                } else {
+                    block.oldText?.let { del += it.lines().size }
+                    block.newText?.let { add += it.lines().size }
                 }
-            } else {
-                block.oldText?.let { del += it.lines().size }
-                block.newText?.let { add += it.lines().size }
+            }
+            "omitted" -> {
+                for (f in block.omittedFiles) {
+                    add += f.additions.toInt()
+                    del += f.deletions.toInt()
+                }
             }
         }
     }
     return add to del
+}
+
+private fun toolExitCode(call: FfiToolCall): Int? {
+    call.content.firstOrNull { it.kind == "omitted" }?.let { return it.exitCode }
+    return call.content.firstOrNull { it.kind == "terminal" && it.exitCode != null }?.exitCode
+}
+
+private fun formatToolTitle(call: FfiToolCall): String {
+    val base = call.title.trim().ifEmpty { call.name ?: "Tool call" }
+    if (call.kind == "edit" && !base.contains('.') && !base.contains('/') && !base.contains('\\')) {
+        val paths = call.content.flatMap { block ->
+            when (block.kind) {
+                "diff" -> listOfNotNull(block.path)
+                "omitted" -> block.omittedFiles.map { it.path }
+                else -> emptyList()
+            }
+        }
+        if (paths.isNotEmpty()) {
+            val names = paths.map { shortPath(it) }
+            val head = names.take(3).joinToString(", ")
+            return if (names.size > 3) "$base · $head +${names.size - 3}" else "$base · $head"
+        }
+    }
+    return base
 }
 
 private fun firstLinePreview(text: String): String =
@@ -361,6 +454,7 @@ fun TimelineView(
     onFindNext: () -> Unit,
     onFindClose: () -> Unit,
     onLoadOlder: () -> Unit,
+    onLoadToolItem: suspend (String) -> Result<Unit>,
     onRespondPermission: (String, String) -> Unit,
     onRespondQuestions: (String, Map<String, List<String>>) -> Unit,
     onCancelRequest: (String) -> Unit,
@@ -399,16 +493,35 @@ fun TimelineView(
     val (blocks, answers, lastTurnEndId) = remember(timeline.items, isRunning) {
         buildTimelineRows(timeline.items, isRunning)
     }
+    val turnMeta = remember(timeline.items) { computeTurnMeta(timeline.items) }
 
     val expandedStepGroups = remember(timeline.thread.id) { mutableStateMapOf<String, Boolean>() }
     val expandedSteps = remember(timeline.thread.id) { mutableStateMapOf<String, Boolean>() }
     val expandedRawIo = remember(timeline.thread.id) { mutableStateMapOf<String, Boolean>() }
+    val loadingToolItems = remember(timeline.thread.id) { mutableStateMapOf<String, Boolean>() }
+    val failedToolItems = remember(timeline.thread.id) { mutableStateMapOf<String, String>() }
+    val expandedTurnDetails = remember(timeline.thread.id) { mutableStateMapOf<String, Boolean>() }
     val questionSelections = remember(timeline.thread.id) { mutableStateMapOf<String, Map<String, Set<String>>>() }
     val questionFreeText = remember(timeline.thread.id) { mutableStateMapOf<String, Map<String, String>>() }
 
-    val listState = rememberLazyListState()
+    fun triggerLoadToolItem(itemId: String) {
+        if (loadingToolItems[itemId] == true) return
+        failedToolItems.remove(itemId)
+        loadingToolItems[itemId] = true
+        scope.launch {
+            val res = onLoadToolItem(itemId)
+            loadingToolItems.remove(itemId)
+            res.onFailure { err ->
+                failedToolItems[itemId] = err.message ?: "Load failed"
+            }
+        }
+    }
+
+    // Per-thread LazyListState with reverseLayout = true:
+    // index 0 is the visual bottom (newest message) and older history appends to higher indices,
+    // so prepending older messages NEVER shifts visible items or interrupts upward scrolling.
+    val listState = remember(timeline.thread.id) { LazyListState() }
     val keyboardController = LocalSoftwareKeyboardController.current
-    var initializedThreadId by remember { mutableStateOf<String?>(null) }
 
     // Dismiss soft keyboard naturally when user drags the conversation timeline
     LaunchedEffect(listState.isScrollInProgress) {
@@ -417,45 +530,43 @@ fun TimelineView(
         }
     }
 
-    // Scroll to bottom when opening a new thread
-    LaunchedEffect(timeline.thread.id, blocks.size) {
-        if (initializedThreadId != timeline.thread.id && blocks.isNotEmpty()) {
-            initializedThreadId = timeline.thread.id
-            listState.scrollToItem(blocks.size)
+    val isNearBottom by remember(listState) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex <= 1
         }
     }
 
-    val isNearBottom by remember {
+    // Auto-stick to bottom when a new tail block arrives (never when older history is prepended)
+    val tailBlockKey = blocks.lastOrNull()?.key
+    var prevTailBlockKey by remember(timeline.thread.id) { mutableStateOf(tailBlockKey) }
+    LaunchedEffect(tailBlockKey) {
+        val changed = tailBlockKey != prevTailBlockKey
+        prevTailBlockKey = tailBlockKey
+        if (changed && isNearBottom && blocks.isNotEmpty()) {
+            listState.scrollToItem(0)
+        }
+    }
+
+    // Smooth auto-load older messages when approaching the top of loaded history.
+    // Because reverseLayout = true anchors at the visual bottom, newly loaded items appear
+    // seamlessly above the current viewport with zero scroll jump.
+    val oldestItemId = timeline.items.firstOrNull()?.id
+    val shouldLoadOlder by remember(timeline.hasMore, loadingOlder, loadOlderError, blocks.size, listState) {
         derivedStateOf {
-            val layout = listState.layoutInfo
-            val total = layout.totalItemsCount
-            if (total == 0) true
-            else {
+            if (!timeline.hasMore || loadingOlder || loadOlderError != null || blocks.isEmpty()) {
+                false
+            } else {
+                val layout = listState.layoutInfo
                 val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
-                lastVisible >= total - 2
+                layout.totalItemsCount > 2 && lastVisible >= (blocks.size - 3).coerceAtLeast(1)
             }
         }
     }
-
-    // Auto-stick to bottom during live streaming if already near bottom
-    LaunchedEffect(timeline.seq, blocks.size) {
-        if (initializedThreadId == timeline.thread.id && isNearBottom && blocks.isNotEmpty()) {
-            listState.scrollToItem(blocks.size)
-        }
-    }
-
-    // Auto-load older messages when reaching top
-    val shouldLoadOlder by remember(timeline.hasMore, loadingOlder, loadOlderError) {
-        derivedStateOf {
-            timeline.hasMore && !loadingOlder && loadOlderError == null &&
-                listState.firstVisibleItemIndex <= 1 && blocks.isNotEmpty()
-        }
-    }
-    LaunchedEffect(shouldLoadOlder) {
+    LaunchedEffect(shouldLoadOlder, oldestItemId) {
         if (shouldLoadOlder) onLoadOlder()
     }
 
-    // Scroll to active find match
+    // Scroll to active find match (mapped into reverseLayout index space)
     val activeFindItemId = if (findOpen && findMatches.isNotEmpty()) {
         findMatches.getOrNull(findActiveIndex)?.itemId
     } else null
@@ -474,7 +585,8 @@ fun TimelineView(
                 if (targetBlock is TimelineBlock.StepGroup) {
                     expandedStepGroups[targetBlock.key] = true
                 }
-                listState.animateScrollToItem(blockIdx + 1)
+                val reversedIdx = 1 + (blocks.lastIndex - blockIdx)
+                listState.animateScrollToItem(reversedIdx)
             }
         }
     }
@@ -561,180 +673,218 @@ fun TimelineView(
                 }
             }
 
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentPadding = PaddingValues(
-                    start = horizontalPadding,
-                    end = horizontalPadding,
-                    top = 14.dp,
-                    bottom = 16.dp,
-                ),
-            ) {
-                // Header slot: loading earlier / error / empty state
-                item(key = "timeline-top") {
-                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .widthIn(max = 760.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            if (loadingOlder) {
+            if (timeline.items.isEmpty() && !timeline.hasMore && !loadingOlder && loadOlderError == null) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = horizontalPadding),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    VerreEmptyState(
+                        icon = Icons.Outlined.Forum,
+                        title = s.timelineEmptyTitle,
+                        description = s.timelineEmptyDesc,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    reverseLayout = true,
+                    verticalArrangement = Arrangement.Top,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(
+                        start = horizontalPadding,
+                        end = horizontalPadding,
+                        top = 14.dp,
+                        bottom = 16.dp,
+                    ),
+                ) {
+                    // Index 0 (visual bottom): Live "Working…" indicator or zero-height bottom anchor
+                    item(key = "timeline-live-tail") {
+                        val lastEndIdx = timeline.items.indexOfLast { it.kind is FfiItemKind.TurnEnd }
+                        val tail = if (lastEndIdx >= 0) timeline.items.drop(lastEndIdx + 1) else timeline.items
+                        val hasVisibleLive = tail.any(::isUnsettled)
+                        if (isRunning && !hasVisibleLive) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
                                 Row(
-                                    modifier = Modifier.padding(vertical = 6.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .widthIn(max = 760.dp)
+                                        .padding(vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     VerreSpinner(size = 13.dp)
-                                    Text(s.timelineLoadingEarlier, style = VerreType.sm, color = c.mutedForeground)
-                                }
-                            } else if (loadOlderError != null) {
-                                Row(
-                                    modifier = Modifier.padding(vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Text(
-                                        text = s.timelineLoadEarlierFailed(loadOlderError),
-                                        style = VerreType.sm,
-                                        color = c.danger,
-                                    )
-                                    VerreButton(
-                                        text = s.timelineRetryEarlier,
-                                        onClick = onLoadOlder,
-                                        icon = Icons.Outlined.Refresh,
-                                        small = true,
-                                    )
+                                    Text(s.timelineWorking, style = VerreType.sm, color = c.mutedForeground)
                                 }
                             }
-
-                            if (timeline.items.isEmpty()) {
-                                VerreEmptyState(
-                                    icon = Icons.Outlined.Forum,
-                                    title = s.timelineEmptyTitle,
-                                    description = s.timelineEmptyDesc,
-                                )
-                            }
+                        } else {
+                            Spacer(modifier = Modifier.height(1.dp))
                         }
                     }
-                }
 
-                itemsIndexed(blocks, key = { _, block -> block.key }) { idx, block ->
-                    val prev = if (idx > 0) blocks[idx - 1] else null
-                    val topPad = blockTopPadding(prev, block)
+                    // Reversed blocks: revIdx = 0 is newest (blocks.lastIndex), revIdx = lastIndex is oldest (0)
+                    items(
+                        count = blocks.size,
+                        key = { revIdx -> blocks[blocks.lastIndex - revIdx].key },
+                    ) { revIdx ->
+                        val idx = blocks.lastIndex - revIdx
+                        val block = blocks[idx]
+                        val prev = if (idx > 0) blocks[idx - 1] else null
+                        val topPad = blockTopPadding(prev, block)
 
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = topPad),
-                        contentAlignment = Alignment.Center,
-                    ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .widthIn(max = 760.dp),
+                                .padding(top = topPad),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            when (block) {
-                                is TimelineBlock.StepGroup -> {
-                                    StepGroupRow(
-                                        groupKey = block.key,
-                                        steps = block.items,
-                                        expanded = expandedStepGroups[block.key] == true,
-                                        onToggleExpanded = {
-                                            expandedStepGroups[block.key] = !(expandedStepGroups[block.key] == true)
-                                        },
-                                        expandedSteps = expandedSteps,
-                                        expandedRawIo = expandedRawIo,
-                                        questionSelections = questionSelections,
-                                        questionFreeText = questionFreeText,
-                                        onRespondPermission = onRespondPermission,
-                                        onRespondQuestions = onRespondQuestions,
-                                        onCancelRequest = onCancelRequest,
-                                        onPreviewFile = onPreviewFile,
-                                        onToast = onToast,
-                                    )
-                                }
-
-                                is TimelineBlock.DelegatedCall -> {
-                                    DelegatedCallRow(
-                                        item = block.item,
-                                        threads = threads,
-                                        agents = agents,
-                                        expandedSteps = expandedSteps,
-                                        expandedRawIo = expandedRawIo,
-                                        onOpenChildThread = onOpenChildThread,
-                                        onPreviewFile = onPreviewFile,
-                                        onToast = onToast,
-                                    )
-                                }
-
-                                is TimelineBlock.Single -> {
-                                    val isActiveMatch = activeFindItemId == block.item.id
-                                    val isAnyMatch = findOpen && findMatches.any { it.itemId == block.item.id }
-                                    val highlightBg = when {
-                                        isActiveMatch -> c.accent.copy(alpha = 0.12f)
-                                        isAnyMatch -> c.accent.copy(alpha = 0.05f)
-                                        else -> Color.Transparent
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(highlightBg)
-                                            .padding(if (isActiveMatch || isAnyMatch) 6.dp else 0.dp),
-                                    ) {
-                                        SingleTimelineItem(
-                                            item = block.item,
-                                            answers = answers,
-                                            canForkAtTurn = canForkAtTurn,
-                                            canForkWhole = canForkWhole,
-                                            canRewind = canRewind,
-                                            lastTurnEndId = lastTurnEndId,
-                                            lastUserMessageId = lastUserMessageId,
-                                            editAction = editActions[block.item.id],
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .widthIn(max = 760.dp),
+                            ) {
+                                when (block) {
+                                    is TimelineBlock.StepGroup -> {
+                                        StepGroupRow(
+                                            groupKey = block.key,
+                                            steps = block.items,
+                                            expanded = expandedStepGroups[block.key] == true,
+                                            onToggleExpanded = {
+                                                expandedStepGroups[block.key] = !(expandedStepGroups[block.key] == true)
+                                            },
+                                            expandedSteps = expandedSteps,
+                                            expandedRawIo = expandedRawIo,
+                                            loadingToolItems = loadingToolItems,
+                                            failedToolItems = failedToolItems,
+                                            onLoadToolItem = ::triggerLoadToolItem,
                                             questionSelections = questionSelections,
                                             questionFreeText = questionFreeText,
                                             onRespondPermission = onRespondPermission,
                                             onRespondQuestions = onRespondQuestions,
                                             onCancelRequest = onCancelRequest,
                                             onPreviewFile = onPreviewFile,
-                                            onForkThread = onForkThread,
-                                            onRequestEditMessage = onRequestEditMessage,
-                                            onRequestRewindFiles = onRequestRewindFiles,
                                             onToast = onToast,
                                         )
+                                    }
+
+                                    is TimelineBlock.DelegatedCall -> {
+                                        DelegatedCallRow(
+                                            item = block.item,
+                                            threads = threads,
+                                            agents = agents,
+                                            expandedSteps = expandedSteps,
+                                            expandedRawIo = expandedRawIo,
+                                            loadingToolItems = loadingToolItems,
+                                            failedToolItems = failedToolItems,
+                                            onLoadToolItem = ::triggerLoadToolItem,
+                                            onOpenChildThread = onOpenChildThread,
+                                            onPreviewFile = onPreviewFile,
+                                            onToast = onToast,
+                                        )
+                                    }
+
+                                    is TimelineBlock.Single -> {
+                                        val isActiveMatch = activeFindItemId == block.item.id
+                                        val isAnyMatch = findOpen && findMatches.any { it.itemId == block.item.id }
+                                        val highlightBg = when {
+                                            isActiveMatch -> c.accent.copy(alpha = 0.12f)
+                                            isAnyMatch -> c.accent.copy(alpha = 0.05f)
+                                            else -> Color.Transparent
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(highlightBg)
+                                                .padding(if (isActiveMatch || isAnyMatch) 6.dp else 0.dp),
+                                        ) {
+                                            SingleTimelineItem(
+                                                item = block.item,
+                                                answers = answers,
+                                                turnMeta = turnMeta[block.item.id],
+                                                options = timeline.options,
+                                                detailsExpanded = expandedTurnDetails[block.item.id] == true,
+                                                onToggleDetails = {
+                                                    expandedTurnDetails[block.item.id] = !(expandedTurnDetails[block.item.id] == true)
+                                                },
+                                                canForkAtTurn = canForkAtTurn,
+                                                canForkWhole = canForkWhole,
+                                                canRewind = canRewind,
+                                                lastTurnEndId = lastTurnEndId,
+                                                lastUserMessageId = lastUserMessageId,
+                                                editAction = editActions[block.item.id],
+                                                questionSelections = questionSelections,
+                                                questionFreeText = questionFreeText,
+                                                onRespondPermission = onRespondPermission,
+                                                onRespondQuestions = onRespondQuestions,
+                                                onCancelRequest = onCancelRequest,
+                                                onPreviewFile = onPreviewFile,
+                                                onForkThread = onForkThread,
+                                                onRequestEditMessage = onRequestEditMessage,
+                                                onRequestRewindFiles = onRequestRewindFiles,
+                                                onToast = onToast,
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                }
 
-                // Live "Working…" indicator when running without an active streaming item
-                item(key = "timeline-live-tail") {
-                    val lastEndIdx = timeline.items.indexOfLast { it.kind is FfiItemKind.TurnEnd }
-                    val tail = if (lastEndIdx >= 0) timeline.items.drop(lastEndIdx + 1) else timeline.items
-                    val hasVisibleLive = tail.any(::isUnsettled)
-                    if (isRunning && !hasVisibleLive) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Row(
+                    // Visual top: loading earlier / load earlier pill / error retry
+                    item(key = "timeline-top") {
+                        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .widthIn(max = 760.dp)
-                                    .padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    .padding(bottom = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                VerreSpinner(size = 13.dp)
-                                Text(s.timelineWorking, style = VerreType.sm, color = c.mutedForeground)
+                                when {
+                                    loadingOlder -> Row(
+                                        modifier = Modifier.padding(vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        VerreSpinner(size = 13.dp)
+                                        Text(s.timelineLoadingEarlier, style = VerreType.sm, color = c.mutedForeground)
+                                    }
+                                    loadOlderError != null -> Row(
+                                        modifier = Modifier.padding(vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            text = s.timelineLoadEarlierFailed(loadOlderError),
+                                            style = VerreType.sm,
+                                            color = c.danger,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        VerreButton(
+                                            text = s.timelineRetryEarlier,
+                                            onClick = onLoadOlder,
+                                            icon = Icons.Outlined.Refresh,
+                                            small = true,
+                                        )
+                                    }
+                                    timeline.hasMore -> VerreButton(
+                                        text = s.timelineLoadEarlier,
+                                        onClick = onLoadOlder,
+                                        icon = Icons.Outlined.History,
+                                        variant = VerreButtonVariant.Ghost,
+                                        small = true,
+                                    )
+                                }
                             }
                         }
                     }
@@ -756,7 +906,7 @@ fun TimelineView(
                 Row(
                     modifier = Modifier
                         .clickable {
-                            scope.launch { listState.animateScrollToItem(blocks.size) }
+                            scope.launch { listState.animateScrollToItem(0) }
                         }
                         .padding(horizontal = 12.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -784,6 +934,9 @@ private fun StepGroupRow(
     onToggleExpanded: () -> Unit,
     expandedSteps: MutableMap<String, Boolean>,
     expandedRawIo: MutableMap<String, Boolean>,
+    loadingToolItems: Map<String, Boolean>,
+    failedToolItems: Map<String, String>,
+    onLoadToolItem: (String) -> Unit,
     questionSelections: MutableMap<String, Map<String, Set<String>>>,
     questionFreeText: MutableMap<String, Map<String, String>>,
     onRespondPermission: (String, String) -> Unit,
@@ -927,11 +1080,15 @@ private fun StepGroupRow(
                                 onToggle = { expandedSteps[item.id] = !(expandedSteps[item.id] == true) },
                             )
                             is FfiItemKind.ToolCall -> WorklogToolRow(
+                                itemId = item.id,
                                 stateKey = item.id,
                                 ts = item.ts,
                                 call = k.tool,
                                 expandedSteps = expandedSteps,
                                 expandedRawIo = expandedRawIo,
+                                loadingToolItems = loadingToolItems,
+                                failedToolItems = failedToolItems,
+                                onLoadToolItem = onLoadToolItem,
                                 onPreviewFile = onPreviewFile,
                             )
                             is FfiItemKind.AgentMessage -> Box(modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
@@ -1053,11 +1210,15 @@ private fun ReasoningRow(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WorklogToolRow(
+    itemId: String,
     stateKey: String,
     ts: Long?,
     call: FfiToolCall,
     expandedSteps: MutableMap<String, Boolean>,
     expandedRawIo: MutableMap<String, Boolean>,
+    loadingToolItems: Map<String, Boolean>,
+    failedToolItems: Map<String, String>,
+    onLoadToolItem: (String) -> Unit,
     onPreviewFile: (String) -> Unit,
 ) {
     val c = VerrePalette.colors
@@ -1065,20 +1226,33 @@ private fun WorklogToolRow(
     val expanded = expandedSteps[stateKey] == true
     val running = call.status == "pending" || call.status == "in_progress"
     val failed = call.status == "failed"
-    val hasSubagentSteps = call.subagentSteps.isNotEmpty()
+    val isOmitted = call.omitted
+    val exitCode = if (failed) toolExitCode(call) else null
+    val hasSubagentSteps = call.subagentSteps.isNotEmpty() || call.omittedSubagent
     val expandable = call.content.isNotEmpty() || call.locations.isNotEmpty() ||
-        call.inputJson != null || call.outputJson != null || hasSubagentSteps
-    val title = call.title.trim().ifEmpty { call.name ?: "Tool call" }
+        call.inputJson != null || call.outputJson != null || hasSubagentSteps || isOmitted
+    val title = remember(call) { formatToolTitle(call) }
     val (diffAdd, diffDel) = remember(call.content) { toolDiffCounts(call.content) }
     val iconColor = if (failed) c.danger else c.mutedForeground
     val labelColor = if (failed) c.danger else c.foreground.copy(alpha = 0.78f)
+
+    // Auto-fetch full body if expanded while still omitted
+    LaunchedEffect(expanded, isOmitted, itemId) {
+        if (expanded && isOmitted && loadingToolItems[itemId] != true && failedToolItems[itemId] == null) {
+            onLoadToolItem(itemId)
+        }
+    }
 
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(VerreRadius.sm))
-                .clickable(enabled = expandable) { expandedSteps[stateKey] = !expanded }
+                .clickable(enabled = expandable) {
+                    val next = !expanded
+                    expandedSteps[stateKey] = next
+                    if (next && isOmitted) onLoadToolItem(itemId)
+                }
                 .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1125,6 +1299,8 @@ private fun WorklogToolRow(
             }
             if (call.status == "cancelled") {
                 Text(s.timelineCancelled, style = VerreType.xs, color = c.mutedForeground)
+            } else if (exitCode != null) {
+                Text("exit $exitCode", style = VerreType.monoSm, color = c.danger)
             } else if (failed) {
                 Icon(Icons.Outlined.Close, null, tint = c.danger, modifier = Modifier.size(12.dp))
             }
@@ -1146,7 +1322,7 @@ private fun WorklogToolRow(
         }
 
         if (expanded && expandable) {
-            val showContent = !hasSubagentSteps || failed
+            val showContent = !hasSubagentSteps || failed || isOmitted
             val showRaw = expandedRawIo[stateKey] == true
             val autoShowRaw = call.content.isEmpty() && !hasSubagentSteps
 
@@ -1159,7 +1335,7 @@ private fun WorklogToolRow(
                     .padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (hasSubagentSteps) {
+                if (call.subagentSteps.isNotEmpty()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1262,6 +1438,43 @@ private fun WorklogToolRow(
                                 }
                             }
                             "image" -> VerreBadge(text = "Tool image (${content.mimeType.orEmpty()})")
+                            "omitted" -> {
+                                val loadErr = failedToolItems[itemId]
+                                if (loadErr != null) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            text = loadErr,
+                                            style = VerreType.sm,
+                                            color = c.danger,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        VerreButton(
+                                            text = s.actionRetry,
+                                            onClick = { onLoadToolItem(itemId) },
+                                            icon = Icons.Outlined.Refresh,
+                                            small = true,
+                                        )
+                                    }
+                                } else {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        VerreSpinner(size = 13.dp)
+                                        Text(
+                                            text = s.timelineLoadingToolOutput,
+                                            style = VerreType.sm,
+                                            color = c.mutedForeground,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1307,6 +1520,9 @@ private fun DelegatedCallRow(
     agents: List<FfiAgentInfo>,
     expandedSteps: MutableMap<String, Boolean>,
     expandedRawIo: MutableMap<String, Boolean>,
+    loadingToolItems: Map<String, Boolean>,
+    failedToolItems: Map<String, String>,
+    onLoadToolItem: (String) -> Unit,
     onOpenChildThread: (String) -> Unit,
     onPreviewFile: (String) -> Unit,
     onToast: (String) -> Unit,
@@ -1317,11 +1533,15 @@ private fun DelegatedCallRow(
 
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         WorklogToolRow(
+            itemId = item.id,
             stateKey = item.id,
             ts = item.ts,
             call = call,
             expandedSteps = expandedSteps,
             expandedRawIo = expandedRawIo,
+            loadingToolItems = loadingToolItems,
+            failedToolItems = failedToolItems,
+            onLoadToolItem = onLoadToolItem,
             onPreviewFile = onPreviewFile,
         )
 
@@ -1370,6 +1590,10 @@ private fun DelegatedCallRow(
 private fun SingleTimelineItem(
     item: FfiTimelineItem,
     answers: TurnAnswers,
+    turnMeta: TurnMeta?,
+    options: List<FfiConfigOption>,
+    detailsExpanded: Boolean,
+    onToggleDetails: () -> Unit,
     canForkAtTurn: Boolean,
     canForkWhole: Boolean,
     canRewind: Boolean,
@@ -1586,41 +1810,90 @@ private fun SingleTimelineItem(
             val tokens = k.usage?.takeIf { it.input != null || it.output != null }?.let { u ->
                 s.itemTurnTokens(formatTokens(u.input ?: 0UL), formatTokens(u.output ?: 0UL))
             }
-            if (stopLabel != null || answerText != null || forkInfo != null || duration != null || tokens != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 2.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    stopLabel?.let { (lbl, col) ->
-                        Text(lbl, style = VerreType.smMedium, color = col)
+            val runSummary = remember(k.run, options) { formatTurnRunSummary(k.run, options) }
+            val changedRun = if (turnMeta?.changed == true) runSummary else null
+            val detailLines = remember(runSummary, turnMeta, k.run.thinkingMs, tokens, s.isZh) {
+                buildList {
+                    runSummary?.let { add(it) }
+                    turnMeta?.startedAt?.let { add(s.itemTurnStarted(formatClockTime(it))) }
+                    k.run.thinkingMs?.takeIf { it > 0UL }?.let { add(s.itemTurnThinking(formatDurationMs(it))) }
+                    tokens?.let { add(it) }
+                }
+            }
+            if (stopLabel != null || answerText != null || forkInfo != null || duration != null || tokens != null || changedRun != null) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 2.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        stopLabel?.let { (lbl, col) ->
+                            Text(lbl, style = VerreType.smMedium, color = col)
+                        }
+                        if (answerText != null) {
+                            VerreIconButton(
+                                icon = Icons.Outlined.ContentCopy,
+                                contentDescription = s.actionCopy,
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(answerText))
+                                    onToast(s.timelineCopiedResponse)
+                                },
+                                size = 34.dp,
+                                iconSize = 16.dp,
+                            )
+                        }
+                        if (forkInfo != null) {
+                            VerreIconButton(
+                                icon = Icons.AutoMirrored.Rounded.CallSplit,
+                                contentDescription = forkInfo.second,
+                                onClick = { onForkThread(forkInfo.first) },
+                                size = 34.dp,
+                                iconSize = 16.dp,
+                            )
+                        }
+                        val primaryMeta = duration ?: tokens
+                        if (primaryMeta != null) {
+                            Text(
+                                text = primaryMeta,
+                                style = VerreType.sm.tabular,
+                                color = c.mutedForeground,
+                                modifier = if (detailLines.isNotEmpty()) {
+                                    Modifier
+                                        .clip(RoundedCornerShape(VerreRadius.sm))
+                                        .clickable(onClick = onToggleDetails)
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                        }
+                        if (changedRun != null) {
+                            Text("·", style = VerreType.sm, color = c.mutedForeground)
+                            Text(
+                                text = changedRun,
+                                style = VerreType.sm,
+                                color = c.mutedForeground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                        }
                     }
-                    if (answerText != null) {
-                        VerreIconButton(
-                            icon = Icons.Outlined.ContentCopy,
-                            contentDescription = s.actionCopy,
-                            onClick = {
-                                clipboard.setText(AnnotatedString(answerText))
-                                onToast(s.timelineCopiedResponse)
-                            },
-                            size = 34.dp,
-                            iconSize = 16.dp,
-                        )
-                    }
-                    if (forkInfo != null) {
-                        VerreIconButton(
-                            icon = Icons.AutoMirrored.Rounded.CallSplit,
-                            contentDescription = forkInfo.second,
-                            onClick = { onForkThread(forkInfo.first) },
-                            size = 34.dp,
-                            iconSize = 16.dp,
-                        )
-                    }
-                    val meta = listOfNotNull(duration, tokens).joinToString(" · ")
-                    if (meta.isNotEmpty()) {
-                        Text(meta, style = VerreType.sm.tabular, color = c.mutedForeground)
+                    if (detailsExpanded && detailLines.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .padding(top = 4.dp, start = 4.dp)
+                                .clip(RoundedCornerShape(VerreRadius.md))
+                                .background(c.muted)
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            for (line in detailLines) {
+                                Text(line, style = VerreType.xs.tabular, color = c.mutedForeground)
+                            }
+                        }
                     }
                 }
             }
@@ -1646,6 +1919,11 @@ private fun RequestBlock(
     val s = VerreL10n.strings
 
     if (req.resolved) {
+        val summaryText = when {
+            req.timedOut -> s.timelineTimedOut
+            req.cancelled -> s.timelineCancelled
+            else -> req.resolutionSummary ?: s.actionDone
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1655,11 +1933,32 @@ private fun RequestBlock(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(Icons.Outlined.VerifiedUser, null, tint = c.success, modifier = Modifier.size(14.dp))
+            if (req.rejected) {
+                Icon(Icons.Outlined.Shield, null, tint = c.danger, modifier = Modifier.size(14.dp))
+            } else {
+                Icon(Icons.Outlined.VerifiedUser, null, tint = c.success, modifier = Modifier.size(14.dp))
+            }
             Text(req.title, style = VerreType.smMedium, color = c.foreground, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            VerreBadge(text = req.resolutionSummary ?: s.actionDone)
+            VerreBadge(
+                text = summaryText,
+                tone = if (req.rejected) VerreBadgeTone.Danger else VerreBadgeTone.Neutral,
+            )
         }
         return
+    }
+
+    var nowMs by remember(req.requestId, req.expiresAt) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(req.requestId, req.expiresAt) {
+        val exp = req.expiresAt ?: return@LaunchedEffect
+        while (System.currentTimeMillis() < exp) {
+            delay(1000L)
+            nowMs = System.currentTimeMillis()
+        }
+        nowMs = System.currentTimeMillis()
+    }
+    val countdownText = req.expiresAt?.let { exp ->
+        val remaining = (exp - nowMs).coerceAtLeast(0L)
+        s.timelineAutoDenyIn(formatCountdownMs(remaining))
     }
 
     val shape = RoundedCornerShape(VerreRadius.lg)
@@ -1679,7 +1978,13 @@ private fun RequestBlock(
         ) {
             Icon(Icons.Outlined.WarningAmber, null, tint = c.warning, modifier = Modifier.size(16.dp))
             Text(req.title, style = VerreType.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = c.foreground, modifier = Modifier.weight(1f))
-            VerreBadge(text = s.timelineActionNeeded, tone = VerreBadgeTone.Warning)
+            if (countdownText != null) {
+                Text(countdownText, style = VerreType.monoSm.tabular, color = c.warningFg)
+            }
+            VerreBadge(
+                text = if (!req.blocking) s.timelineOpenQuestion else s.timelineActionNeeded,
+                tone = VerreBadgeTone.Warning,
+            )
         }
 
         req.detail?.takeIf { it.isNotBlank() }?.let { detail ->

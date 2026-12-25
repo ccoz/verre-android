@@ -32,11 +32,13 @@ import dev.verre.mobile.ffi.FfiMessageEditEntry
 import dev.verre.mobile.ffi.FfiProject
 import dev.verre.mobile.ffi.FfiRawEntry
 import dev.verre.mobile.ffi.FfiRemoteStatus
+import dev.verre.mobile.ffi.FfiRestoredDraft
 import dev.verre.mobile.ffi.FfiRewindFilesResult
 import dev.verre.mobile.ffi.FfiSearchHit
 import dev.verre.mobile.ffi.FfiThreadFindMatch
 import dev.verre.mobile.ffi.FfiThreadSummary
 import dev.verre.mobile.ffi.FfiThreadTimeline
+import dev.verre.mobile.ffi.FfiTimelineItem
 import dev.verre.mobile.ffi.FfiVoiceStatus
 import dev.verre.mobile.ffi.VerreMobileClient
 import dev.verre.mobile.ffi.generateClientMessageId
@@ -84,6 +86,9 @@ data class SessionUiState(
     val threads: List<FfiThreadSummary> = emptyList(),
     val voiceStatus: FfiVoiceStatus? = null,
     val pendingSend: PendingSend? = null,
+    val inFlightMessageId: String? = null,
+    val unreadThreads: Set<String> = emptySet(),
+    val attachingThreads: Set<String> = emptySet(),
     val backgroundMonitorEnabled: Boolean = false,
     val appearanceMode: AppearanceMode = AppearanceMode.SYSTEM,
     val appLanguage: AppLanguage = AppLanguage.SYSTEM,
@@ -240,6 +245,9 @@ class VerreSessionManager(private val appContext: Context) {
                 threads = emptyList(),
                 voiceStatus = null,
                 pendingSend = null,
+                inFlightMessageId = null,
+                unreadThreads = emptySet(),
+                attachingThreads = emptySet(),
                 bannerError = null,
             )
         }
@@ -313,9 +321,13 @@ class VerreSessionManager(private val appContext: Context) {
 
             override fun onTimelineUpdated(snapshot: FfiThreadTimeline) {
                 putTimelineBounded(snapshot.thread.id, snapshot)
+                prunePersistedSideQuestions(snapshot.thread.id, snapshot)
             }
 
             override fun onAlert(alert: FfiLocalAlert) {
+                if (alert.kind == FfiAlertKind.COMPLETED) {
+                    _state.update { it.copy(unreadThreads = it.unreadThreads + alert.threadId) }
+                }
                 if (!appVisible) {
                     postAlertNotification(alert)
                 }
@@ -397,7 +409,48 @@ class VerreSessionManager(private val appContext: Context) {
         val c = requireClient()
         val tl = c.openThread(threadId, 120u)
         putTimelineBounded(threadId, tl)
+        prunePersistedSideQuestions(threadId, tl)
         tl
+    }
+
+    fun markThreadRead(threadId: String) {
+        _state.update { st ->
+            if (threadId in st.unreadThreads) st.copy(unreadThreads = st.unreadThreads - threadId) else st
+        }
+    }
+
+    fun setThreadUnread(threadId: String, unread: Boolean) {
+        _state.update { st ->
+            val next = if (unread) st.unreadThreads + threadId else st.unreadThreads - threadId
+            st.copy(unreadThreads = next)
+        }
+    }
+
+    suspend fun fetchThreadItem(threadId: String, itemId: String): Result<FfiTimelineItem> = runCatching {
+        requireClient().fetchThreadItem(threadId, itemId)
+    }
+
+    suspend fun attachThread(threadId: String): Result<Unit> {
+        _state.update { it.copy(attachingThreads = it.attachingThreads + threadId) }
+        return try {
+            runCatching { requireClient().attachThread(threadId) }
+        } finally {
+            _state.update { it.copy(attachingThreads = it.attachingThreads - threadId) }
+        }
+    }
+
+    private fun prunePersistedSideQuestions(threadId: String, snapshot: FfiThreadTimeline) {
+        if (snapshot.sideAnswers.isEmpty()) return
+        val persistedQuestions = snapshot.sideAnswers.mapTo(HashSet()) { it.question }
+        _sideQuestions.update { current ->
+            val existing = current[threadId] ?: return@update current
+            val kept = existing.filter { entry ->
+                entry.error != null || entry.answer == null || entry.question !in persistedQuestions
+            }
+            if (kept.size == existing.size) current
+            else if (kept.isEmpty()) current - threadId
+            else current + (threadId to kept)
+        }
     }
 
     suspend fun closeThread(threadId: String) {
@@ -441,26 +494,38 @@ class VerreSessionManager(private val appContext: Context) {
             options = options,
             clientMessageId = msgId,
         )
-        _state.update { it.copy(pendingSend = pending) }
-        return runCatching {
-            val summary = requireClient().startThread(
-                agentId = agentId,
-                cwd = cwd,
-                text = text,
-                files = files,
-                images = images,
-                options = options,
-                clientMessageId = msgId,
-                recoverOnly = false,
-            )
-            _state.update { it.copy(pendingSend = null) }
-            summary
-        }.onFailure { err ->
-            if (err is FfiException.Disconnected || err is FfiException.Timeout) {
-                reportError("Connection interrupted while starting thread. Will check delivery on reconnect.")
-            } else {
+        _state.update { it.copy(pendingSend = pending, inFlightMessageId = msgId) }
+        return try {
+            runCatching {
+                val summary = requireClient().startThread(
+                    agentId = agentId,
+                    cwd = cwd,
+                    text = text,
+                    files = files,
+                    images = images,
+                    options = options,
+                    clientMessageId = msgId,
+                    recoverOnly = false,
+                )
                 _state.update { it.copy(pendingSend = null) }
-                reportError(err)
+                summary
+            }.onFailure { err ->
+                when (err) {
+                    is FfiException.Cancelled -> {
+                        _state.update { it.copy(pendingSend = null) }
+                    }
+                    is FfiException.Disconnected, is FfiException.Timeout -> {
+                        reportError("Connection interrupted while starting thread. Will check delivery on reconnect.")
+                    }
+                    else -> {
+                        _state.update { it.copy(pendingSend = null) }
+                        reportError(err)
+                    }
+                }
+            }
+        } finally {
+            _state.update { st ->
+                if (st.inFlightMessageId == msgId) st.copy(inFlightMessageId = null) else st
             }
         }
     }
@@ -481,25 +546,42 @@ class VerreSessionManager(private val appContext: Context) {
             options = emptyMap(),
             clientMessageId = msgId,
         )
-        _state.update { it.copy(pendingSend = pending) }
-        return runCatching {
-            requireClient().sendMessage(
-                threadId = threadId,
-                text = text,
-                files = files,
-                images = images,
-                clientMessageId = msgId,
-                recoverOnly = false,
-            )
-            _state.update { it.copy(pendingSend = null) }
-        }.onFailure { err ->
-            if (err is FfiException.Disconnected || err is FfiException.Timeout) {
-                reportError("Connection lost while sending. Verre will verify delivery on reconnect.")
-            } else {
+        _state.update { it.copy(pendingSend = pending, inFlightMessageId = msgId) }
+        return try {
+            runCatching {
+                requireClient().sendMessage(
+                    threadId = threadId,
+                    text = text,
+                    files = files,
+                    images = images,
+                    clientMessageId = msgId,
+                    recoverOnly = false,
+                )
                 _state.update { it.copy(pendingSend = null) }
-                reportError(err)
+            }.onFailure { err ->
+                when (err) {
+                    is FfiException.Cancelled -> {
+                        _state.update { it.copy(pendingSend = null) }
+                    }
+                    is FfiException.Disconnected, is FfiException.Timeout -> {
+                        reportError("Connection lost while sending. Verre will verify delivery on reconnect.")
+                    }
+                    else -> {
+                        _state.update { it.copy(pendingSend = null) }
+                        reportError(err)
+                    }
+                }
+            }
+        } finally {
+            _state.update { st ->
+                if (st.inFlightMessageId == msgId) st.copy(inFlightMessageId = null) else st
             }
         }
+    }
+
+    suspend fun cancelSend(clientMessageId: String) {
+        runCatching { requireClient().cancelSend(clientMessageId) }
+            .onFailure { reportError(it) }
     }
 
     fun dismissPendingSend() {
@@ -544,15 +626,16 @@ class VerreSessionManager(private val appContext: Context) {
         }
     }
 
-    suspend fun cancelQueued(threadId: String, queueId: String) {
+    suspend fun cancelQueued(threadId: String, queueId: String): Result<FfiRestoredDraft> =
         runCatching { requireClient().cancelQueued(threadId, queueId) }
             .onFailure { reportError(it) }
-    }
 
-    suspend fun interruptThread(threadId: String) {
-        runCatching { requireClient().interruptThread(threadId) }
+    suspend fun interruptThread(
+        threadId: String,
+        queuedIds: List<String> = emptyList(),
+    ): Result<FfiRestoredDraft> =
+        runCatching { requireClient().interruptThread(threadId, queuedIds) }
             .onFailure { reportError(it) }
-    }
 
     suspend fun setThreadOption(
         threadId: String,
@@ -658,6 +741,10 @@ class VerreSessionManager(private val appContext: Context) {
 
     fun clearSideQuestions(threadId: String) {
         _sideQuestions.update { it - threadId }
+        scope.launch {
+            runCatching { client?.clearSideAnswers(threadId) }
+                .onFailure { reportError(it) }
+        }
     }
 
     suspend fun findInThread(threadId: String, query: String): Result<List<FfiThreadFindMatch>> =
@@ -679,6 +766,10 @@ class VerreSessionManager(private val appContext: Context) {
         val c = client ?: return null
         return runCatching { c.exportThreadMarkdown(threadId, agentName) }.getOrNull()
     }
+
+    suspend fun exportThreadMarkdownFull(threadId: String, agentName: String): Result<String> =
+        runCatching { requireClient().exportThreadMarkdownFull(threadId, agentName) }
+            .onFailure { reportError(it) }
 
     suspend fun deleteThreadPreview(threadId: String): Result<List<String>> = runCatching {
         requireClient().deleteThreadPreview(threadId)
