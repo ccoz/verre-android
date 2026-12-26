@@ -69,10 +69,13 @@ sealed class VerreStrings {
     abstract val sidebarRemoveProjectHideBody: String
     abstract val sidebarRemoveProjectConfirm: String
     abstract val sidebarAddProject: String
+    abstract val sidebarNeedsAttention: String
+    abstract val sidebarShowLess: String
     abstract val usageCurrentModelBadge: String
     // Header
     abstract val headerNewConversation: String
     abstract val headerManageHosts: String
+    abstract val headerWorkbench: String
     abstract val headerRename: String
     abstract val headerPin: String
     abstract val headerUnpin: String
@@ -364,6 +367,9 @@ sealed class VerreStrings {
         else "This also permanently deletes linked background sub-sessions ($count) and clears their drafts."
     fun projectAddedToast(name: String) = if (isZh) "已添加项目 $name" else "Added project $name"
     fun projectRemovedToast(name: String) = if (isZh) "已移除项目 $name" else "Removed project $name"
+    fun sidebarRunningCount(count: Int) = if (isZh) "$count 运行中" else "$count running"
+    fun sidebarWaitingCount(count: Int) = if (isZh) "$count 待处理" else "$count waiting"
+    fun sidebarShowMoreThreads(count: Int) = if (isZh) "展开其余 $count 条对话" else "Show $count more"
 }
 
 @Immutable
@@ -423,9 +429,12 @@ object ZhVerreStrings : VerreStrings() {
     override val sidebarRemoveProjectHideBody = "将从首页项目列表中移除（隐藏）此项目及其会话入口，本地磁盘文件不受影响。"
     override val sidebarRemoveProjectConfirm = "移除项目"
     override val sidebarAddProject = "添加项目"
+    override val sidebarNeedsAttention = "需要处理"
+    override val sidebarShowLess = "收起"
     override val usageCurrentModelBadge = "当前模型"
     override val headerNewConversation = "新建对话"
     override val headerManageHosts = "管理主机"
+    override val headerWorkbench = "工作台"
     override val headerRename = "重命名"
     override val headerPin = "置顶"
     override val headerUnpin = "取消置顶"
@@ -689,9 +698,12 @@ object EnVerreStrings : VerreStrings() {
     override val sidebarRemoveProjectHideBody = "Hides this project and its sessions from the home list. Files on disk remain untouched."
     override val sidebarRemoveProjectConfirm = "Remove"
     override val sidebarAddProject = "Add project"
+    override val sidebarNeedsAttention = "Needs you"
+    override val sidebarShowLess = "Show less"
     override val usageCurrentModelBadge = "Current"
     override val headerNewConversation = "New conversation"
     override val headerManageHosts = "Manage hosts"
+    override val headerWorkbench = "Workbench"
     override val headerRename = "Rename"
     override val headerPin = "Pin"
     override val headerUnpin = "Unpin"

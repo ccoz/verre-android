@@ -2,6 +2,11 @@ package dev.verre.mobile.ui.components
 
 import android.graphics.BitmapFactory
 import android.util.Base64
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -16,9 +21,11 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -73,6 +80,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -165,10 +173,13 @@ fun VerreComposer(
     val c = VerrePalette.colors
     val s = VerreL10n.strings
     val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val imeVisible = WindowInsets.ime.getBottom(density) > 0
     val isRunning = status == FfiThreadStatus.RUNNING
     val canSteer = agent?.midTurnInput == true
     val canAttachImage = agent?.imageInput == true
     val agentName = agent?.name ?: "Agent"
+    var queueExpanded by remember { mutableStateOf(false) }
 
     val canSend = draft.isNotBlank() || images.isNotEmpty()
 
@@ -177,32 +188,61 @@ fun VerreComposer(
             .fillMaxWidth()
             .background(c.background)
             .imePadding()
-            .navigationBarsPadding()
-            .padding(start = horizontalPadding, end = horizontalPadding, top = 4.dp, bottom = 10.dp),
+            .navigationBarsPadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        HorizontalDivider(color = c.border.copy(alpha = 0.45f), thickness = 0.5.dp)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 760.dp),
+                .widthIn(max = 760.dp)
+                .padding(
+                    start = horizontalPadding,
+                    end = horizontalPadding,
+                    top = 6.dp,
+                    bottom = if (imeVisible) 6.dp else 10.dp,
+                ),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            // Queued messages strip
+            // Queued messages strip (compact collapsible summary when multiple items are queued)
             if (queue.isNotEmpty()) {
+                val showList = queue.size == 1 || queueExpanded
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(VerreRadius.md))
+                        .clip(RoundedCornerShape(12.dp))
                         .background(c.muted)
-                        .padding(8.dp),
+                        .border(1.dp, c.border.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(
-                        text = if (isRunning) s.composerQueued(queue.size) else s.composerQueueHeld(queue.size),
-                        style = VerreType.xs.copy(fontWeight = FontWeight.SemiBold),
-                        color = c.mutedForeground,
-                    )
-                    for (q in queue) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (queue.size > 1) Modifier.clickable { queueExpanded = !queueExpanded }
+                                else Modifier
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = if (isRunning) s.composerQueued(queue.size) else s.composerQueueHeld(queue.size),
+                            style = VerreType.xs.copy(fontWeight = FontWeight.SemiBold),
+                            color = c.mutedForeground,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (queue.size > 1) {
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = c.mutedForeground,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                    }
+                    val shownQueue = if (showList) queue else queue.take(1)
+                    for (q in shownQueue) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -220,8 +260,8 @@ fun VerreComposer(
                                 icon = Icons.Outlined.Close,
                                 contentDescription = s.composerCancelQueuedTooltip,
                                 onClick = { onCancelQueued(q.id) },
-                                size = 24.dp,
-                                iconSize = 14.dp,
+                                size = 28.dp,
+                                iconSize = 15.dp,
                             )
                         }
                     }
@@ -424,10 +464,10 @@ fun VerreComposer(
                 }
             }
 
-            // Native Verre floating rounded composer card (rounded=20dp, 1dp hairline border, soft shadow)
+            // Native floating rounded composer card (rounded=22dp, 1dp hairline border, soft shadow)
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(VerreRadius.composer),
+                shape = RoundedCornerShape(22.dp),
                 color = c.composerBg,
                 border = BorderStroke(1.dp, c.composerBorder),
                 shadowElevation = if (c.isDark) 0.dp else 2.dp,
@@ -673,12 +713,16 @@ fun VerreComposer(
                 }
             }
 
-            // Bottom footer strip: left ProjectPicker (on New Thread) + right Context size & model-filtered Rate-limits sheets
+            // Bottom footer strip: auto-folds smoothly while soft keyboard is open (Kettu ComposerTrayFoldPolicy)
             val ctxStats = remember(usage, timelineItems) { contextMeterStats(usage, timelineItems) }
             val activeModelText = remember(options, selectedOverrides, threadModel, timelineItems) {
                 resolveActiveModelText(options, selectedOverrides, threadModel, timelineItems)
             }
-            if (newThread != null || ctxStats != null || rateLimits.isNotEmpty()) {
+            AnimatedVisibility(
+                visible = !imeVisible && (newThread != null || ctxStats != null || rateLimits.isNotEmpty()),
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+            ) {
                 FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()

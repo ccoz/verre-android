@@ -1,10 +1,16 @@
 package dev.verre.mobile.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,11 +20,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,10 +45,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -50,7 +62,12 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -59,12 +76,15 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.verre.mobile.ui.theme.VerrePalette
 import dev.verre.mobile.ui.theme.VerreRadius
 import dev.verre.mobile.ui.theme.VerreType
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * Exact 1:1 port of `verre-remote/apps/desktop/src/ui/mod.rs::draw_verre_mark`.
@@ -572,8 +592,8 @@ fun VerreDialog(
 
 /**
  * Mobile-native bottom sheet for secondary menus, pickers, and detail popovers.
- * Built directly on Compose `Dialog` (same window path as `VerreDialog`) to avoid
- * experimental Material 3 `ModalBottomSheet` / `NestedScrollElement` / R8 / Android 15 theme crashes.
+ * Built directly on Compose `Dialog` with smooth slide-up entry and drag-down-to-dismiss
+ * on the handle/header bar (no experimental Material 3 `ModalBottomSheet`).
  */
 @Composable
 fun VerreBottomSheet(
@@ -584,6 +604,21 @@ fun VerreBottomSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = VerrePalette.colors
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val dismissThresholdPx = with(density) { 88.dp.toPx() }
+    val initialOffsetPx = with(density) { 56.dp.toPx() }
+    val offsetY = remember { Animatable(initialOffsetPx) }
+    val entryAlpha = remember { Animatable(0f) }
+
+    LaunchedEffect(Unit) {
+        launch { entryAlpha.animateTo(1f, tween(durationMillis = 160)) }
+        offsetY.animateTo(
+            0f,
+            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+        )
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -602,12 +637,16 @@ fun VerreBottomSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 560.dp)
+                    .graphicsLayer {
+                        translationY = offsetY.value.coerceAtLeast(0f)
+                        alpha = entryAlpha.value
+                    }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = {},
                     ),
-                shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
                 color = c.surface,
                 border = BorderStroke(1.dp, c.border),
                 shadowElevation = 16.dp,
@@ -619,60 +658,93 @@ fun VerreBottomSheet(
                         .imePadding()
                         .padding(bottom = 14.dp),
                 ) {
-                    Box(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = onDismiss,
-                            )
-                            .padding(top = 10.dp, bottom = 6.dp),
-                        contentAlignment = Alignment.Center,
+                            .pointerInput(dismissThresholdPx) {
+                                detectVerticalDragGestures(
+                                    onDragEnd = {
+                                        if (offsetY.value > dismissThresholdPx) {
+                                            onDismiss()
+                                        } else {
+                                            scope.launch {
+                                                offsetY.animateTo(
+                                                    0f,
+                                                    spring(
+                                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                                        stiffness = Spring.StiffnessMedium,
+                                                    ),
+                                                )
+                                            }
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        scope.launch { offsetY.animateTo(0f) }
+                                    },
+                                    onVerticalDrag = { _, dragAmount ->
+                                        scope.launch {
+                                            val next = (offsetY.value + dragAmount).coerceAtLeast(0f)
+                                            offsetY.snapTo(next)
+                                        }
+                                    },
+                                )
+                            },
                     ) {
                         Box(
                             modifier = Modifier
-                                .width(36.dp)
-                                .height(4.dp)
-                                .clip(CircleShape)
-                                .background(c.borderStrong),
-                        )
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 18.dp, end = 12.dp, top = 2.dp, bottom = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = title,
-                                style = VerreType.title,
-                                color = c.foreground,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                .fillMaxWidth()
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = onDismiss,
+                                )
+                                .padding(top = 10.dp, bottom = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(38.dp)
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                                    .background(c.borderStrong),
                             )
-                            if (!subtitle.isNullOrBlank()) {
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 18.dp, end = 12.dp, top = 2.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    text = subtitle,
-                                    style = VerreType.xs,
-                                    color = c.mutedForeground,
+                                    text = title,
+                                    style = VerreType.title,
+                                    color = c.foreground,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                if (!subtitle.isNullOrBlank()) {
+                                    Text(
+                                        text = subtitle,
+                                        style = VerreType.xs,
+                                        color = c.mutedForeground,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
+                            if (trailing != null) {
+                                trailing()
+                            }
+                            VerreIconButton(
+                                icon = Icons.Rounded.Close,
+                                contentDescription = null,
+                                onClick = onDismiss,
+                                size = 34.dp,
+                                iconSize = 18.dp,
+                            )
                         }
-                        if (trailing != null) {
-                            trailing()
-                        }
-                        VerreIconButton(
-                            icon = Icons.Rounded.Close,
-                            contentDescription = null,
-                            onClick = onDismiss,
-                            size = 34.dp,
-                            iconSize = 18.dp,
-                        )
                     }
                     VerreDivider()
                     Column(
@@ -684,6 +756,162 @@ fun VerreBottomSheet(
                     )
                 }
             }
+        }
+    }
+}
+
+@Immutable
+data class VerreSwipeAction(
+    val icon: ImageVector,
+    val label: String,
+    val backgroundColor: Color,
+    val contentColor: Color = Color.White,
+    val onClick: () -> Unit,
+)
+
+/**
+ * Mobile swipe-left-to-reveal action row inspired by Kettu's `SwipeRevealRow`.
+ * Uses pure Compose `pointerInput` horizontal drag + spring settle with single-row coordination.
+ */
+@Composable
+fun VerreSwipeRevealRow(
+    itemKey: String,
+    openedKey: String?,
+    onOpenedKeyChange: (String?) -> Unit,
+    trailingActions: List<VerreSwipeAction>,
+    rowBackground: Color,
+    modifier: Modifier = Modifier,
+    actionWidth: Dp = 64.dp,
+    content: @Composable (isRevealed: Boolean, close: () -> Unit) -> Unit,
+) {
+    if (trailingActions.isEmpty()) {
+        Box(modifier = modifier.fillMaxWidth()) {
+            content(false) {}
+        }
+        return
+    }
+    val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val maxRevealPx = with(density) { (actionWidth * trailingActions.size).toPx() }
+    val offsetX = remember(itemKey) { Animatable(0f) }
+
+    val isRevealed = openedKey == itemKey
+
+    LaunchedEffect(isRevealed, maxRevealPx) {
+        val target = if (isRevealed) -maxRevealPx else 0f
+        if (offsetX.value != target) {
+            offsetX.animateTo(
+                target,
+                spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+            )
+        }
+    }
+
+    val closeRow: () -> Unit = {
+        if (openedKey == itemKey) onOpenedKeyChange(null)
+        scope.launch {
+            offsetX.animateTo(
+                0f,
+                spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium),
+            )
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clipToBounds(),
+    ) {
+        if (offsetX.value < -1f || isRevealed) {
+            Row(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(rowBackground),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                for (act in trailingActions) {
+                    Column(
+                        modifier = Modifier
+                            .width(actionWidth)
+                            .fillMaxHeight()
+                            .background(act.backgroundColor)
+                            .clickable {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                closeRow()
+                                act.onClick()
+                            }
+                            .padding(horizontal = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            imageVector = act.icon,
+                            contentDescription = act.label,
+                            tint = act.contentColor,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = act.label,
+                            style = VerreType.xs,
+                            color = act.contentColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(offsetX.value.roundToInt(), 0) }
+                .background(rowBackground)
+                .pointerInput(itemKey, maxRevealPx) {
+                    detectHorizontalDragGestures(
+                        onDragStart = {
+                            if (openedKey != null && openedKey != itemKey) {
+                                onOpenedKeyChange(null)
+                            }
+                        },
+                        onDragEnd = {
+                            val openThreshold = -maxRevealPx * 0.35f
+                            val shouldOpen = offsetX.value < openThreshold
+                            if (shouldOpen) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onOpenedKeyChange(itemKey)
+                            } else if (openedKey == itemKey) {
+                                onOpenedKeyChange(null)
+                            }
+                            scope.launch {
+                                offsetX.animateTo(
+                                    if (shouldOpen) -maxRevealPx else 0f,
+                                    spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMedium,
+                                    ),
+                                )
+                            }
+                        },
+                        onDragCancel = {
+                            scope.launch {
+                                offsetX.animateTo(if (isRevealed) -maxRevealPx else 0f)
+                            }
+                        },
+                        onHorizontalDrag = { _, dragAmount ->
+                            scope.launch {
+                                val next = (offsetX.value + dragAmount).coerceIn(-maxRevealPx, 0f)
+                                offsetX.snapTo(next)
+                            }
+                        },
+                    )
+                },
+        ) {
+            content(isRevealed, closeRow)
         }
     }
 }

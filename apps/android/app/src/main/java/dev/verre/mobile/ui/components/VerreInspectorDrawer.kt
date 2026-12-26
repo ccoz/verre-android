@@ -130,42 +130,44 @@ fun VerreInspectorDrawer(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        // Line-style tab header matching drawer.rs
+        // Mobile segmented pill tab header for comfortable thumb switching
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(c.muted)
+                    .horizontalScroll(rememberScrollState())
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 for ((tab, label) in tabs) {
                     val selected = tab == activeTab
-                    Column(
+                    Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(VerreRadius.sm))
+                            .heightIn(min = 34.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(if (selected) c.surface else Color.Transparent)
+                            .then(
+                                if (selected) Modifier.border(1.dp, c.border.copy(alpha = 0.7f), RoundedCornerShape(9.dp))
+                                else Modifier
+                            )
                             .clickable { onSwitchTab(tab) }
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = label,
                             style = if (selected) VerreType.smMedium else VerreType.sm,
                             color = if (selected) c.foreground else c.mutedForeground,
                             maxLines = 1,
-                        )
-                        Spacer(Modifier.height(3.dp))
-                        Box(
-                            modifier = Modifier
-                                .width(20.dp)
-                                .height(2.dp)
-                                .background(if (selected) c.accent else Color.Transparent),
                         )
                     }
                 }

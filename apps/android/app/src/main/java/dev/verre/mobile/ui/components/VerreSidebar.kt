@@ -1,10 +1,15 @@
 package dev.verre.mobile.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -24,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -55,8 +62,10 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,6 +77,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -190,6 +200,36 @@ fun VerreSidebar(
         Triple(pinned, projMap, quick)
     }
 
+    // Kettu-inspired "Needs you" top attention list & live activity counters
+    val needsAttentionThreads = remember(rootThreads) {
+        rootThreads
+            .filter {
+                !it.archived && (
+                    it.status == FfiThreadStatus.AWAITING_INPUT ||
+                        it.openQuestion ||
+                        it.status == FfiThreadStatus.ERROR
+                    )
+            }
+            .sortedByDescending { it.updatedAt }
+    }
+    val runningCount = remember(rootThreads) {
+        rootThreads.count { !it.archived && it.status == FfiThreadStatus.RUNNING }
+    }
+    val projectNameByKey = remember(visibleProjects) {
+        visibleProjects.associate { normalizePath(it.path) to it.name }
+    }
+    var openedSwipeKey by remember { mutableStateOf<String?>(null) }
+    var expandedAllProjects by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress && openedSwipeKey != null) {
+            openedSwipeKey = null
+        }
+    }
+
+    val isPhoneHome = !showCollapseButton
+
     Column(
         modifier = modifier
             .fillMaxHeight()
@@ -233,13 +273,94 @@ fun VerreSidebar(
             }
         }
 
+        // Live status summary strip on mobile home (online dot + running / waiting pills)
+        if (activeHost != null && (runningCount > 0 || needsAttentionThreads.isNotEmpty() || !connected)) {
+            val statusDot = when (connection) {
+                is FfiConnectionState.Connected -> c.success
+                is FfiConnectionState.Connecting, is FfiConnectionState.Reconnecting -> c.warning
+                is FfiConnectionState.Unauthorized -> c.danger
+                is FfiConnectionState.Disconnected -> c.mutedForeground
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (!connected) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(c.warningBg)
+                            .border(1.dp, c.warningBorder, RoundedCornerShape(999.dp))
+                            .clickable(onClick = onReconnect)
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(statusDot))
+                        Text(
+                            text = when (connection) {
+                                is FfiConnectionState.Connecting, is FfiConnectionState.Reconnecting -> s.actionLoading
+                                else -> s.actionReconnect
+                            },
+                            style = VerreType.xs,
+                            color = c.warningFg,
+                        )
+                    }
+                }
+                if (needsAttentionThreads.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(c.warningBg)
+                            .border(1.dp, c.warningBorder, RoundedCornerShape(999.dp))
+                            .clickable {
+                                openedSwipeKey = null
+                                onSelectThread(needsAttentionThreads.first().id)
+                            }
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(c.warning))
+                        Text(
+                            text = s.sidebarWaitingCount(needsAttentionThreads.size),
+                            style = VerreType.xs.tabular,
+                            color = c.warningFg,
+                        )
+                    }
+                }
+                if (runningCount > 0) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(c.infoBg)
+                            .border(1.dp, c.infoBorder, RoundedCornerShape(999.dp))
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        VerreSpinner(size = 10.dp, color = c.accent)
+                        Text(
+                            text = s.sidebarRunningCount(runningCount),
+                            style = VerreType.xs.tabular,
+                            color = c.accent,
+                        )
+                    }
+                }
+            }
+        }
+
         // Calm Search + New chat action row
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (searchOpen || searchQuery.isNotEmpty()) {
                 VerreTextField(
@@ -278,9 +399,11 @@ fun VerreSidebar(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 40.dp)
-                        .clip(RoundedCornerShape(VerreRadius.md))
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(c.surface.copy(alpha = if (c.isDark) 0.55f else 0.85f))
+                        .border(1.dp, c.border.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
                         .clickable { onSearchOpenChange(true) }
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -296,25 +419,32 @@ fun VerreSidebar(
                         color = c.mutedForeground,
                     )
                 }
-                VerreIconButton(
-                    icon = Icons.Outlined.Edit,
-                    contentDescription = s.sidebarNewChat,
-                    onClick = { onNewThread(null) },
-                    enabled = connected,
-                    size = 38.dp,
-                    iconSize = 19.dp,
-                )
+                if (!isPhoneHome) {
+                    VerreIconButton(
+                        icon = Icons.Outlined.Edit,
+                        contentDescription = s.sidebarNewChat,
+                        onClick = { onNewThread(null) },
+                        enabled = connected,
+                        size = 38.dp,
+                        iconSize = 19.dp,
+                    )
+                }
             }
         }
 
-        // Scrollable Projects + Quick Chats area
-        LazyColumn(
+        // Scrollable Projects + Quick Chats area with optional mobile thumb-zone New Chat FAB
+        Box(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+                .fillMaxWidth(),
         ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
             if (searchHits != null) {
                 item(key = "search-header") {
                     Row(
@@ -360,6 +490,9 @@ fun VerreSidebar(
                             snippet = stripMarkTags(hit.snippet),
                             agents = agents,
                             canManageHost = canManageHost,
+                            swipeKey = "hit:${hit.thread.id}",
+                            openedSwipeKey = openedSwipeKey,
+                            onOpenedSwipeKeyChange = { openedSwipeKey = it },
                             onSelect = { onSelectThread(hit.thread.id) },
                             onToggleUnread = { onToggleUnreadThread(hit.thread.id, hit.thread.id !in unreadThreads) },
                             onTogglePin = { onTogglePinThread(hit.thread.id, !hit.thread.pinned) },
@@ -394,6 +527,84 @@ fun VerreSidebar(
                     }
                 }
             } else {
+                // Kettu-inspired "Needs you" section (approvals, open questions, errors surfaced first)
+                if (needsAttentionThreads.isNotEmpty()) {
+                    item(key = "sec-needs-attention") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(Modifier.size(7.dp).clip(CircleShape).background(c.warning))
+                            Text(
+                                text = s.sidebarNeedsAttention,
+                                style = VerreType.smMedium,
+                                color = c.warningFg,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = needsAttentionThreads.size.toString(),
+                                style = VerreType.xs.tabular,
+                                color = c.warningFg,
+                            )
+                        }
+                    }
+                    items(needsAttentionThreads, key = { "attn:${it.id}" }) { th ->
+                        val isError = th.status == FfiThreadStatus.ERROR
+                        val projLabel = th.cwd?.let { cwd ->
+                            if (isQuickChat(cwd, quickChatDirs)) s.sidebarQuickChats
+                            else projectNameByKey[normalizePath(cwd)] ?: shortPath(cwd)
+                        } ?: s.sidebarQuickChats
+                        val cardBg = if (isError) c.dangerBg else c.warningBg
+                        val cardBorder = if (isError) c.dangerBorder else c.warningBorder
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(cardBg)
+                                .border(1.dp, cardBorder, RoundedCornerShape(12.dp))
+                                .clickable {
+                                    openedSwipeKey = null
+                                    onSelectThread(th.id)
+                                }
+                                .padding(horizontal = 11.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (isError) Icons.Outlined.ErrorOutline else Icons.Outlined.WarningAmber,
+                                contentDescription = null,
+                                tint = if (isError) c.danger else c.warning,
+                                modifier = Modifier.size(19.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = th.title.trim().ifEmpty { s.sidebarUntitled },
+                                    style = VerreType.bodyMedium,
+                                    color = c.foreground,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "$projLabel · ${if (isError) s.statusError else s.statusAwaitingInput}",
+                                    style = VerreType.xs,
+                                    color = if (isError) c.danger else c.warningFg,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Text(
+                                text = formatRelativeTime(th.updatedAt, nowMs, s.isZh),
+                                style = VerreType.xs.tabular,
+                                color = c.mutedForeground,
+                            )
+                        }
+                    }
+                }
+
                 // Pinned section
                 if (pinnedThreads.isNotEmpty()) {
                     item(key = "sec-pinned") {
@@ -401,7 +612,7 @@ fun VerreSidebar(
                             text = s.sidebarPinned,
                             style = VerreType.smMedium,
                             color = c.mutedForeground,
-                            modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                            modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 4.dp),
                         )
                     }
                     items(pinnedThreads, key = { "pin:${it.id}" }) { th ->
@@ -414,6 +625,9 @@ fun VerreSidebar(
                             snippet = null,
                             agents = agents,
                             canManageHost = canManageHost,
+                            swipeKey = "pin:${th.id}",
+                            openedSwipeKey = openedSwipeKey,
+                            onOpenedSwipeKeyChange = { openedSwipeKey = it },
                             onSelect = { onSelectThread(th.id) },
                             onToggleUnread = { onToggleUnreadThread(th.id, th.id !in unreadThreads) },
                             onTogglePin = { onTogglePinThread(th.id, !th.pinned) },
@@ -476,14 +690,42 @@ fun VerreSidebar(
                         val key = normalizePath(proj.path)
                         val collapsed = key in collapsedProjects
                         val projThreads = byProject[key].orEmpty()
+                        val hasAttention = projThreads.any {
+                            it.status == FfiThreadStatus.AWAITING_INPUT || it.openQuestion || it.status == FfiThreadStatus.ERROR
+                        }
+                        val hasRunning = projThreads.any { it.status == FfiThreadStatus.RUNNING }
+                        val showAll = key in expandedAllProjects
+                        val previewLimit = 5
+                        val visibleProjThreads = if (showAll || projThreads.size <= previewLimit) {
+                            projThreads
+                        } else {
+                            val head = projThreads.take(previewLimit).toMutableList()
+                            val headIds = head.mapTo(HashSet()) { it.id }
+                            for (th in projThreads.drop(previewLimit)) {
+                                if (th.id == activeThreadId ||
+                                    th.status == FfiThreadStatus.RUNNING ||
+                                    th.status == FfiThreadStatus.AWAITING_INPUT ||
+                                    th.openQuestion
+                                ) {
+                                    if (headIds.add(th.id)) head.add(th)
+                                }
+                            }
+                            head
+                        }
+                        val hiddenThreadCount = (projThreads.size - visibleProjThreads.size).coerceAtLeast(0)
 
                         item(key = "proj:${proj.path}") {
                             SidebarProjectRow(
                                 project = proj,
                                 collapsed = collapsed,
                                 threadCount = projThreads.size,
+                                hasAttention = hasAttention,
+                                hasRunning = hasRunning,
                                 connected = connected,
-                                onToggleCollapsed = { onToggleProjectCollapsed(key) },
+                                onToggleCollapsed = {
+                                    openedSwipeKey = null
+                                    onToggleProjectCollapsed(key)
+                                },
                                 onNewThread = { onNewThread(proj.path) },
                                 onTogglePin = { onTogglePinProject(proj.path, !proj.pinned) },
                                 onArchiveAll = { onArchiveProjectThreads(proj.path) },
@@ -491,7 +733,7 @@ fun VerreSidebar(
                             )
                         }
                         if (!collapsed) {
-                            items(projThreads, key = { "pth:${it.id}" }) { th ->
+                            items(visibleProjThreads, key = { "pth:${it.id}" }) { th ->
                                 Box(modifier = Modifier.padding(start = 12.dp)) {
                                     SidebarThreadRow(
                                         thread = th,
@@ -502,6 +744,9 @@ fun VerreSidebar(
                                         snippet = null,
                                         agents = agents,
                                         canManageHost = canManageHost,
+                                        swipeKey = "pth:${th.id}",
+                                        openedSwipeKey = openedSwipeKey,
+                                        onOpenedSwipeKeyChange = { openedSwipeKey = it },
                                         onSelect = { onSelectThread(th.id) },
                                         onToggleUnread = { onToggleUnreadThread(th.id, th.id !in unreadThreads) },
                                         onTogglePin = { onTogglePinThread(th.id, !th.pinned) },
@@ -511,6 +756,28 @@ fun VerreSidebar(
                                         onCopySessionId = { onCopySessionId(th.nativeId) },
                                         onDelete = { onDeleteThread(th) },
                                     )
+                                }
+                            }
+                            if (hiddenThreadCount > 0 || (showAll && projThreads.size > previewLimit)) {
+                                item(key = "pmore:${proj.path}") {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 16.dp, end = 8.dp, top = 1.dp, bottom = 4.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable {
+                                                expandedAllProjects = if (showAll) expandedAllProjects - key else expandedAllProjects + key
+                                            }
+                                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = if (showAll) s.sidebarShowLess else s.sidebarShowMoreThreads(hiddenThreadCount),
+                                            style = VerreType.xs.copy(fontWeight = FontWeight.Medium),
+                                            color = c.mutedForeground,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -570,6 +837,9 @@ fun VerreSidebar(
                             snippet = null,
                             agents = agents,
                             canManageHost = canManageHost,
+                            swipeKey = "qth:${th.id}",
+                            openedSwipeKey = openedSwipeKey,
+                            onOpenedSwipeKeyChange = { openedSwipeKey = it },
                             onSelect = { onSelectThread(th.id) },
                             onToggleUnread = { onToggleUnreadThread(th.id, th.id !in unreadThreads) },
                             onTogglePin = { onTogglePinThread(th.id, !th.pinned) },
@@ -582,11 +852,48 @@ fun VerreSidebar(
                     }
                 }
 
-                item(key = "bottom-pad") { Spacer(Modifier.height(12.dp)) }
+                item(key = "bottom-pad") { Spacer(Modifier.height(if (isPhoneHome) 76.dp else 14.dp)) }
+            }
+        }
+
+            // Thumb-zone floating New Chat pill on phone home screen
+            if (isPhoneHome && activeHost != null && connected) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 14.dp, bottom = 12.dp),
+                    shape = RoundedCornerShape(999.dp),
+                    color = c.accent,
+                    shadowElevation = 6.dp,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clickable {
+                                openedSwipeKey = null
+                                onNewThread(null)
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Edit,
+                            contentDescription = s.sidebarNewChat,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = s.sidebarNewChat,
+                            style = VerreType.smMedium,
+                            color = Color.White,
+                        )
+                    }
+                }
             }
         }
 
         // Bottom footer bar (adapts to system font scale)
+        HorizontalDivider(color = c.border.copy(alpha = 0.6f), thickness = 0.5.dp)
         SidebarFooter(
             hosts = hosts,
             activeHost = activeHost,
@@ -607,6 +914,8 @@ private fun SidebarProjectRow(
     project: FfiProject,
     collapsed: Boolean,
     threadCount: Int,
+    hasAttention: Boolean,
+    hasRunning: Boolean,
     connected: Boolean,
     onToggleCollapsed: () -> Unit,
     onNewThread: () -> Unit,
@@ -618,6 +927,11 @@ private fun SidebarProjectRow(
     val s = VerreL10n.strings
     val haptics = LocalHapticFeedback.current
     var menuOpen by remember { mutableStateOf(false) }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (collapsed) -90f else 0f,
+        animationSpec = tween(durationMillis = 180),
+        label = "project_chevron",
+    )
 
     Box {
         Row(
@@ -637,10 +951,12 @@ private fun SidebarProjectRow(
             horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             Icon(
-                imageVector = if (collapsed) Icons.Rounded.ChevronRight else Icons.Rounded.KeyboardArrowDown,
+                imageVector = Icons.Rounded.KeyboardArrowDown,
                 contentDescription = null,
                 tint = c.mutedForeground,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier
+                    .size(16.dp)
+                    .graphicsLayer { rotationZ = chevronRotation },
             )
             if (project.exists) {
                 VerreProjectMonogram(name = project.name, size = 18.dp)
@@ -660,6 +976,14 @@ private fun SidebarProjectRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            if (collapsed && (hasAttention || hasRunning)) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(if (hasAttention) c.warning else c.accent),
+                )
+            }
             if (project.pinned) {
                 Icon(
                     imageVector = Icons.Outlined.PushPin,
@@ -749,6 +1073,9 @@ private fun SidebarThreadRow(
     snippet: String?,
     agents: List<FfiAgentInfo>,
     canManageHost: Boolean,
+    swipeKey: String,
+    openedSwipeKey: String?,
+    onOpenedSwipeKeyChange: (String?) -> Unit,
     onSelect: () -> Unit,
     onToggleUnread: () -> Unit,
     onTogglePin: () -> Unit,
@@ -770,16 +1097,59 @@ private fun SidebarThreadRow(
     val needsInput = thread.status == FfiThreadStatus.AWAITING_INPUT || thread.openQuestion
     val displayTitle = thread.title.trim().ifEmpty { s.sidebarUntitled }
 
-    Box {
+    val swipeActions = buildList {
+        if (!thread.archived) {
+            add(
+                VerreSwipeAction(
+                    icon = if (unread) Icons.Outlined.Check else Icons.Outlined.RadioButtonUnchecked,
+                    label = if (unread) s.threadMarkRead else s.threadMarkUnread,
+                    backgroundColor = c.accent,
+                    onClick = onToggleUnread,
+                ),
+            )
+        }
+        add(
+            VerreSwipeAction(
+                icon = Icons.Outlined.PushPin,
+                label = if (thread.pinned) s.headerUnpin else s.headerPin,
+                backgroundColor = c.warning,
+                onClick = onTogglePin,
+            ),
+        )
+        add(
+            VerreSwipeAction(
+                icon = Icons.Outlined.Archive,
+                label = if (thread.archived) s.headerRestore else s.headerArchive,
+                backgroundColor = c.mutedForeground,
+                onClick = onToggleArchive,
+            ),
+        )
+    }
+
+    VerreSwipeRevealRow(
+        itemKey = swipeKey,
+        openedKey = openedSwipeKey,
+        onOpenedKeyChange = onOpenedSwipeKeyChange,
+        trailingActions = swipeActions,
+        rowBackground = c.sidebarBg,
+    ) { isRevealed, close ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .heightIn(min = 50.dp)
+                .clip(RoundedCornerShape(11.dp))
                 .background(if (selected) c.sidebarRowActive else Color.Transparent)
                 .combinedClickable(
-                    onClick = onSelect,
+                    onClick = {
+                        if (isRevealed || openedSwipeKey != null) {
+                            close()
+                            onOpenedSwipeKeyChange(null)
+                        } else {
+                            onSelect()
+                        }
+                    },
                     onLongClick = {
+                        close()
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         menuOpen = true
                     },

@@ -1,6 +1,7 @@
 package dev.verre.mobile.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -50,10 +53,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.verre.mobile.ffi.FfiAgentInfo
 import dev.verre.mobile.ffi.FfiThreadStatus
 import dev.verre.mobile.ffi.FfiThreadSummary
@@ -62,6 +68,7 @@ import dev.verre.mobile.ui.theme.VerreL10n
 import dev.verre.mobile.ui.theme.VerrePalette
 import dev.verre.mobile.ui.theme.VerreRadius
 import dev.verre.mobile.ui.theme.VerreType
+import dev.verre.mobile.ui.theme.tabular
 
 enum class InspectorTab { Git, File, Raw, Side }
 
@@ -72,6 +79,7 @@ enum class InspectorTab { Git, File, Raw, Side }
 fun WorkspaceHeader(
     sidebarOpen: Boolean,
     showBackToHome: Boolean = false,
+    otherWaitingCount: Int = 0,
     connected: Boolean,
     creatingNewThread: Boolean,
     activeThread: FfiThreadSummary?,
@@ -112,175 +120,288 @@ fun WorkspaceHeader(
     val s = VerreL10n.strings
     var moreOpen by remember { mutableStateOf(false) }
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(c.background)
-            .statusBarsPadding()
-            .heightIn(min = 52.dp)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+            .statusBarsPadding(),
     ) {
-        if (!sidebarOpen) {
-            if (showBackToHome) {
-                VerreIconButton(
-                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = s.sidebarExpandTooltip,
-                    onClick = onExpandSidebar,
-                    size = 40.dp,
-                    iconSize = 20.dp,
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(VerreRadius.sm))
-                        .clickable(onClick = onExpandSidebar),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    VerreDrawerIcon(size = 18.dp, tint = c.mutedForeground)
-                }
-                VerreIconButton(
-                    icon = Icons.Outlined.Edit,
-                    contentDescription = s.sidebarNewChat,
-                    onClick = onNewChat,
-                    enabled = connected,
-                    size = 38.dp,
-                    iconSize = 19.dp,
-                )
-            }
-        }
-
-        when {
-            creatingNewThread -> {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = null,
-                    tint = c.foreground,
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    text = s.headerNewConversation,
-                    style = VerreType.title,
-                    color = c.foreground,
-                )
-                Spacer(Modifier.weight(1f))
-            }
-
-            activeThread != null -> {
-                if (renaming) {
-                    VerreTextField(
-                        value = renameDraft,
-                        onValueChange = onRenameDraftChange,
-                        placeholder = s.headerRename,
-                        imeAction = ImeAction.Done,
-                        onSubmit = onRenameSave,
-                        modifier = Modifier.weight(1f),
-                    )
-                    VerreButton(
-                        text = s.actionSave,
-                        onClick = onRenameSave,
-                        variant = VerreButtonVariant.Primary,
-                        small = true,
-                    )
-                    VerreButton(
-                        text = s.actionCancel,
-                        onClick = onRenameCancel,
-                        variant = VerreButtonVariant.Ghost,
-                        small = true,
-                    )
-                } else {
-                    // Exact Verre breadcrumb: [AgentBadge 18dp] [Project / 快速对话] › [Thread title]
-                    VerreAgentBadge(agentId = activeThread.agentId, size = 18.dp)
-
-                    val contextLabel = if (isQuickChat(activeThread.cwd, quickChatDirs)) {
-                        s.sidebarQuickChats
-                    } else {
-                        activeThread.cwd?.let { shortPath(it) } ?: s.sidebarQuickChats
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 54.dp)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (!sidebarOpen) {
+                if (showBackToHome) {
+                    Box(contentAlignment = Alignment.Center) {
+                        VerreIconButton(
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = s.sidebarExpandTooltip,
+                            onClick = onExpandSidebar,
+                            size = 42.dp,
+                            iconSize = 21.dp,
+                        )
+                        if (otherWaitingCount > 0) {
+                            val badgeText = if (otherWaitingCount > 99) "99+" else otherWaitingCount.toString()
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .clip(CircleShape)
+                                    .background(c.warning)
+                                    .border(1.5.dp, c.background, CircleShape)
+                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = badgeText,
+                                    style = VerreType.xs.tabular.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                    color = Color.White,
+                                )
+                            }
+                        }
                     }
-                    Text(
-                        text = contextLabel,
-                        style = VerreType.body,
-                        color = c.mutedForeground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = if (showBackToHome) Modifier.widthIn(max = 96.dp) else Modifier,
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(VerreRadius.sm))
+                            .clickable(onClick = onExpandSidebar),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        VerreDrawerIcon(size = 18.dp, tint = c.mutedForeground)
+                    }
+                    VerreIconButton(
+                        icon = Icons.Outlined.Edit,
+                        contentDescription = s.sidebarNewChat,
+                        onClick = onNewChat,
+                        enabled = connected,
+                        size = 38.dp,
+                        iconSize = 19.dp,
                     )
-                    Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = null,
-                        tint = c.mutedForeground,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text(
-                        text = activeThread.title.trim().ifEmpty { s.sidebarUntitled },
-                        style = VerreType.bodyMedium,
-                        color = c.foreground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
+                }
+            }
 
-                    if (activeThread.status != FfiThreadStatus.IDLE || activeThread.openQuestion) {
-                        val tone = when {
+            when {
+                creatingNewThread -> {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        tint = c.foreground,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = s.headerNewConversation,
+                        style = VerreType.title,
+                        color = c.foreground,
+                    )
+                    Spacer(Modifier.weight(1f))
+                }
+
+                activeThread != null -> {
+                    if (renaming) {
+                        VerreTextField(
+                            value = renameDraft,
+                            onValueChange = onRenameDraftChange,
+                            placeholder = s.headerRename,
+                            imeAction = ImeAction.Done,
+                            onSubmit = onRenameSave,
+                            modifier = Modifier.weight(1f),
+                        )
+                        VerreButton(
+                            text = s.actionSave,
+                            onClick = onRenameSave,
+                            variant = VerreButtonVariant.Primary,
+                            small = true,
+                        )
+                        VerreButton(
+                            text = s.actionCancel,
+                            onClick = onRenameCancel,
+                            variant = VerreButtonVariant.Ghost,
+                            small = true,
+                        )
+                    } else {
+                        val contextLabel = if (isQuickChat(activeThread.cwd, quickChatDirs)) {
+                            s.sidebarQuickChats
+                        } else {
+                            activeThread.cwd?.let { shortPath(it) } ?: s.sidebarQuickChats
+                        }
+                        val threadTitle = activeThread.title.trim().ifEmpty { s.sidebarUntitled }
+                        val showStatus = activeThread.status != FfiThreadStatus.IDLE || activeThread.openQuestion
+                        val statusTone = when {
                             activeThread.status == FfiThreadStatus.AWAITING_INPUT || activeThread.openQuestion -> VerreBadgeTone.Warning
                             activeThread.status == FfiThreadStatus.ERROR -> VerreBadgeTone.Danger
                             else -> VerreBadgeTone.Primary
                         }
-                        val label = if (activeThread.status == FfiThreadStatus.IDLE && activeThread.openQuestion) {
+                        val statusText = if (activeThread.status == FfiThreadStatus.IDLE && activeThread.openQuestion) {
                             s.statusAwaitingInput
                         } else {
                             statusLabel(activeThread.status, s)
                         }
-                        VerreBadge(text = label, tone = tone)
-                    }
 
-                    // Calm icon-only right actions: [Git] [Files] [Side?] [•••]
-                    val canSide = activeThread.resumable && threadAgent?.sideQuestion == true
-                    val canForkWhole = activeThread.resumable && threadAgent?.forkWhole == true
-                    val threadIdle = activeThread.status != FfiThreadStatus.RUNNING &&
-                        activeThread.status != FfiThreadStatus.AWAITING_INPUT
+                        val canSide = activeThread.resumable && threadAgent?.sideQuestion == true
+                        val canForkWhole = activeThread.resumable && threadAgent?.forkWhole == true
+                        val threadIdle = activeThread.status != FfiThreadStatus.RUNNING &&
+                            activeThread.status != FfiThreadStatus.AWAITING_INPUT
 
-                    if (activeThread.cwd != null) {
+                        if (showBackToHome) {
+                            // Kettu-inspired mobile dual-line clickable title (tapping opens actions sheet)
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { moreOpen = true }
+                                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                                verticalArrangement = Arrangement.spacedBy(1.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Text(
+                                        text = threadTitle,
+                                        style = VerreType.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = c.foreground,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clip(CircleShape)
+                                            .background(c.muted),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                                            contentDescription = s.headerMoreTooltip,
+                                            tint = c.mutedForeground,
+                                            modifier = Modifier.size(12.dp),
+                                        )
+                                    }
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    VerreAgentBadge(agentId = activeThread.agentId, size = 13.dp)
+                                    Text(
+                                        text = contextLabel,
+                                        style = VerreType.xs,
+                                        color = c.mutedForeground,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (showStatus) {
+                                        val dotColor = when (statusTone) {
+                                            VerreBadgeTone.Warning -> c.warning
+                                            VerreBadgeTone.Danger -> c.danger
+                                            else -> c.accent
+                                        }
+                                        Box(Modifier.size(6.dp).clip(CircleShape).background(dotColor))
+                                        Text(
+                                            text = statusText,
+                                            style = VerreType.xs,
+                                            color = if (statusTone == VerreBadgeTone.Warning) c.warningFg else dotColor,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Single compact Workbench button opening Git / Files / Side / Raw drawer
+                            val defaultDrawerTab = when {
+                                drawerOpen -> activeDrawerTab
+                                activeThread.cwd != null -> InspectorTab.Git
+                                canSide -> InspectorTab.Side
+                                else -> InspectorTab.Raw
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (drawerOpen) c.accent.copy(alpha = 0.14f) else Color.Transparent)
+                                    .clickable { onToggleDrawerTab(defaultDrawerTab) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                VerreDrawerIcon(
+                                    size = 19.dp,
+                                    tint = if (drawerOpen) c.accent else c.mutedForeground,
+                                )
+                            }
+                        } else {
+                            // Tablet / desktop-style single-line breadcrumb + dedicated action icons
+                            VerreAgentBadge(agentId = activeThread.agentId, size = 18.dp)
+                            Text(
+                                text = contextLabel,
+                                style = VerreType.body,
+                                color = c.mutedForeground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = c.mutedForeground,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = threadTitle,
+                                style = VerreType.bodyMedium,
+                                color = c.foreground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+
+                            if (showStatus) {
+                                VerreBadge(text = statusText, tone = statusTone)
+                            }
+
+                            if (activeThread.cwd != null) {
+                                VerreIconButton(
+                                    icon = Icons.Outlined.AccountTree,
+                                    contentDescription = s.drawerTabGit,
+                                    active = drawerOpen && activeDrawerTab == InspectorTab.Git,
+                                    onClick = { onToggleDrawerTab(InspectorTab.Git) },
+                                    size = 38.dp,
+                                    iconSize = 19.dp,
+                                )
+                                VerreIconButton(
+                                    icon = Icons.Outlined.Code,
+                                    contentDescription = s.drawerTabFile,
+                                    active = drawerOpen && activeDrawerTab == InspectorTab.File,
+                                    onClick = { onToggleDrawerTab(InspectorTab.File) },
+                                    size = 38.dp,
+                                    iconSize = 19.dp,
+                                )
+                            }
+
+                            if (canSide) {
+                                VerreIconButton(
+                                    icon = Icons.Outlined.ChatBubbleOutline,
+                                    contentDescription = s.sideTitle,
+                                    active = drawerOpen && activeDrawerTab == InspectorTab.Side,
+                                    onClick = { onToggleDrawerTab(InspectorTab.Side) },
+                                    size = 38.dp,
+                                    iconSize = 19.dp,
+                                )
+                            }
+                        }
+
                         VerreIconButton(
-                            icon = Icons.Outlined.AccountTree,
-                            contentDescription = s.drawerTabGit,
-                            active = drawerOpen && activeDrawerTab == InspectorTab.Git,
-                            onClick = { onToggleDrawerTab(InspectorTab.Git) },
+                            icon = Icons.Outlined.MoreHoriz,
+                            contentDescription = s.headerMoreTooltip,
+                            onClick = { moreOpen = true },
                             size = 38.dp,
-                            iconSize = 19.dp,
+                            iconSize = 20.dp,
                         )
-                        VerreIconButton(
-                            icon = Icons.Outlined.Code,
-                            contentDescription = s.drawerTabFile,
-                            active = drawerOpen && activeDrawerTab == InspectorTab.File,
-                            onClick = { onToggleDrawerTab(InspectorTab.File) },
-                            size = 38.dp,
-                            iconSize = 19.dp,
-                        )
-                    }
 
-                    if (canSide) {
-                        VerreIconButton(
-                            icon = Icons.Outlined.ChatBubbleOutline,
-                            contentDescription = s.sideTitle,
-                            active = drawerOpen && activeDrawerTab == InspectorTab.Side,
-                            onClick = { onToggleDrawerTab(InspectorTab.Side) },
-                            size = 38.dp,
-                            iconSize = 19.dp,
-                        )
-                    }
-
-                    VerreIconButton(
-                        icon = Icons.Outlined.MoreHoriz,
-                        contentDescription = s.headerMoreTooltip,
-                        onClick = { moreOpen = true },
-                        size = 38.dp,
-                        iconSize = 20.dp,
-                    )
-
-                    if (moreOpen) {
+                        if (moreOpen) {
                         val sheetTitle = activeThread.title.trim().ifEmpty { s.sidebarUntitled }
                         val sheetSub = listOfNotNull(
                             threadAgent?.name ?: activeThread.agentId,
@@ -508,6 +629,8 @@ fun WorkspaceHeader(
                 )
             }
         }
+        }
+        HorizontalDivider(color = c.border.copy(alpha = 0.55f), thickness = 0.5.dp)
     }
 }
 

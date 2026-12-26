@@ -66,6 +66,7 @@ import dev.verre.mobile.ffi.FfiRestoredDraft
 import dev.verre.mobile.ffi.FfiSearchHit
 import dev.verre.mobile.ffi.FfiSlashCommand
 import dev.verre.mobile.ffi.FfiThreadFindMatch
+import dev.verre.mobile.ffi.FfiThreadStatus
 import dev.verre.mobile.ffi.FfiThreadSummary
 import dev.verre.mobile.ffi.extractSideQuestion
 import dev.verre.mobile.ui.components.InspectorTab
@@ -725,6 +726,17 @@ fun VerreWorkspaceApp(
             )
         }
 
+        val otherWaitingCount = remember(uiState.threads, activeSummary?.id) {
+            val currentId = activeSummary?.id
+            uiState.threads.count { th ->
+                !th.internal &&
+                    th.parentThreadId == null &&
+                    !th.archived &&
+                    th.id != currentId &&
+                    (th.status == FfiThreadStatus.AWAITING_INPUT || th.openQuestion)
+            }
+        }
+
         val mainWorkspaceContent: @Composable () -> Unit = {
             Column(
                 modifier = Modifier
@@ -734,6 +746,7 @@ fun VerreWorkspaceApp(
                 WorkspaceHeader(
                     sidebarOpen = isTablet && tabletSidebarOpen,
                     showBackToHome = !isTablet,
+                    otherWaitingCount = otherWaitingCount,
                     connected = connected,
                     creatingNewThread = creatingNewThread,
                     activeThread = activeSummary,
